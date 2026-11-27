@@ -577,4 +577,62 @@ static NSString *const DKKeyChatImportBubbleTheme       = @"DYKillerChatImportBu
 static NSString *const DKKeyTabBarLongPressMarkRead     = @"DYKillerTabBarLongPressMarkRead";
 static NSString *const DKKeyTabBarLongPressSwitchAccount = @"DYKillerTabBarLongPressSwitchAccount";
 
+#pragma mark - 功能组：直播间扩展与自动化（D2 / D10 / D17 / D18）
+
+static NSString *const DKKeyLiveStreamExtract         = @"DYKillerLiveStreamExtract";
+static NSString *const DKKeyLiveShowDuration          = @"DYKillerLiveShowDuration";
+static NSString *const DKKeyLiveHideStatusBar         = @"DYKillerLiveHideStatusBar";
+static NSString *const DKKeyLiveFakeFansClub          = @"DYKillerLiveFakeFansClub";
+static NSString *const DKKeyLiveFakeFansLevel         = @"DYKillerLiveFakeFansLevel";
+static NSString *const DKKeyLiveAutoLuckyBag          = @"DYKillerLiveAutoLuckyBag";
+static NSString *const DKKeyLiveAutoLike              = @"DYKillerLiveAutoLike";
+static NSString *const DKKeyLiveAutoLikeCount         = @"DYKillerLiveAutoLikeCount";
+static NSString *const DKKeyLiveQuickDanmaku          = @"DYKillerLiveQuickDanmaku";
+static NSString *const DKKeyLiveQuickDanmakuText      = @"DYKillerLiveQuickDanmakuText";
+
+#pragma mark - 功能组：隐私、顶栏标题与交互工具（D3 / D4 / D5）
+
+static NSString *const DKKeyBlockProfileVisitUpload   = @"DYKillerBlockProfileVisitUpload";
+static NSString *const DKKeyHidePrivateWorksTab       = @"DYKillerHidePrivateWorksTab";
+static NSString *const DKKeyBlockAutoEnterShowcase    = @"DYKillerBlockAutoEnterShowcase";
+static NSString *const DKKeySecretFriendsEnabled      = @"DYKillerSecretFriendsEnabled";
+static NSString *const DKKeySecretFriendsList         = @"DYKillerSecretFriendsList";
+static NSString *const DKKeySecretFriendsPasscode     = @"DYKillerSecretFriendsPasscode";
+static NSString *const DKKeyTopChannelCustomTitles    = @"DYKillerTopChannelCustomTitles";
+static NSString *const DKKeyNearbyCityMapping         = @"DYKillerNearbyCityMapping";
+static NSString *const DKKeyForceDarkKeyboard         = @"DYKillerForceDarkKeyboard";
+static NSString *const DKKeyCustomInputPlaceholder    = @"DYKillerCustomInputPlaceholder";
+static NSString *const DKKeyLongPressAuthorInfo       = @"DYKillerLongPressAuthorInfo";
+static NSString *const DKKeyLongPressCopyShareLink    = @"DYKillerLongPressCopyShareLink";
+
+#pragma mark - 功能组：本地趣味伪装（D6 / D7 / D8 / D9 / D11）
+
+static NSString *const DKKeySpoofProfileEnabled       = @"DYKillerSpoofProfileEnabled";
+static NSString *const DKKeySpoofProfileConfig        = @"DYKillerSpoofProfileConfig";
+static NSString *const DKKeySpoofMCNEnabled           = @"DYKillerSpoofMCNEnabled";
+static NSString *const DKKeySpoofMCNName              = @"DYKillerSpoofMCNName";
+static NSString *const DKKeySpoofRealNameTag          = @"DYKillerSpoofRealNameTag";
+static NSString *const DKKeySpoofAwemeEnabled         = @"DYKillerSpoofAwemeEnabled";
+static NSString *const DKKeySpoofAwemeConfig          = @"DYKillerSpoofAwemeConfig";
+static NSString *const DKKeySpoofStreakEnabled        = @"DYKillerSpoofStreakEnabled";
+static NSString *const DKKeySpoofStreakDays           = @"DYKillerSpoofStreakDays";
+static NSString *const DKKeySpoofLocationEnabled      = @"DYKillerSpoofLocationEnabled";
+static NSString *const DKKeySpoofLocationTitle        = @"DYKillerSpoofLocationTitle";
+static NSString *const DKKeySpoofLocationSubTitle     = @"DYKillerSpoofLocationSubTitle";
+
+#pragma mark - 功能组：聊天进阶与创作工具（D12 / D13 / D14 / D15 / D16）
+
+static NSString *const DKKeyChatKeywordReplyEnabled   = @"DYKillerChatKeywordReplyEnabled";
+static NSString *const DKKeyChatKeywordReplyRules     = @"DYKillerChatKeywordReplyRules";
+static NSString *const DKKeyChatSendLinkCardEnabled   = @"DYKillerChatSendLinkCardEnabled";
+static NSString *const DKKeyChatLinkCardConfig        = @"DYKillerChatLinkCardConfig";
+static NSString *const DKKeySaveCommentAudio          = @"DYKillerSaveCommentAudio";
+static NSString *const DKKeyLocalVoicePackManage      = @"DYKillerLocalVoicePackManage";
+static NSString *const DKKeyReplaceDraftVideo         = @"DYKillerReplaceDraftVideo";
+static NSString *const DKKeyAutoRedPacketEnabled      = @"DYKillerAutoRedPacketEnabled";
+static NSString *const DKKeyAutoRedPacketDelay        = @"DYKillerAutoRedPacketDelay";
+static NSString *const DKKeyAutoRedPacketFilter       = @"DYKillerAutoRedPacketFilter";
+static NSString *const DKKeyAutoRedPacketReply        = @"DYKillerAutoRedPacketReply";
+static NSString *const DKKeyAutoRedPacketSelf         = @"DYKillerAutoRedPacketSelf";
+
 #endif /* DKKeys_h */

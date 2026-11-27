@@ -129,6 +129,8 @@ static char kDKFeedPanelCacheKey;
 extern void DKShowTimerCloseSheet(UIViewController *presenter);
 extern void DKRunApiDownload(id aweme, UIViewController *presenter);
 extern void DKRunCreateVideoFromAlbum(id aweme, UIViewController *presenter);
+extern void DKShowAuthorInfoAlert(id aweme, UIViewController *presenter);
+extern void DKCopyAwemeShareLink(id aweme);
 
 static AWELongPressPanelBaseViewModel *DKFeedCustomActionModel(id aweme, NSString *title, NSString *iconName, unsigned long long action, void (^block)(UIViewController *panel), UIViewController *panel) {
     Class cls = NSClassFromString(@"AWELongPressPanelBaseViewModel");
@@ -160,12 +162,13 @@ static NSArray *DKFeedPanelData(UIViewController *panel, NSArray *original, DKMe
     BOOL video = DKPrefBool(DKKeyMediaSaveVideo), current = DKPrefBool(DKKeyMediaSaveCurrentImage);
     BOOL all = DKPrefBool(DKKeyMediaSaveAllImages), cover = DKPrefBool(DKKeyMediaSaveCover), music = DKPrefBool(DKKeyMediaSaveMusic);
     BOOL apiDL = DKPrefBool(DKKeyMediaApiDownload), createVid = DKPrefBool(DKKeyMediaCreateVideo), timerClose = DKPrefBool(DKKeyLongPressTimerClose);
-    if (!(video || current || all || cover || music || apiDL || createVid || timerClose) || ![original isKindOfClass:NSArray.class]) return original;
+    BOOL authorInfo = DKPrefBool(DKKeyLongPressAuthorInfo), copyLink = DKPrefBool(DKKeyLongPressCopyShareLink);
+    if (!(video || current || all || cover || music || apiDL || createVid || timerClose || authorInfo || copyLink) || ![original isKindOfClass:NSArray.class]) return original;
     id aweme = DKMediaValue(panel, @"awemeModel");
     if (![aweme isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) return original;
 
     // 同一面板、同一作品、同一组开关与当前项时复用已建的插件项。
-    NSUInteger mask = video | current << 1 | all << 2 | cover << 3 | music << 4 | apiDL << 5 | createVid << 6 | timerClose << 7;
+    NSUInteger mask = video | current << 1 | all << 2 | cover << 3 | music << 4 | apiDL << 5 | createVid << 6 | timerClose << 7 | authorInfo << 8 | copyLink << 9;
     NSString *signature = [NSString stringWithFormat:@"%p|%lu|%@", aweme, (unsigned long)mask, DKMediaValue(aweme, @"currentImageIndex")];
     NSDictionary *cache = objc_getAssociatedObject(panel, &kDKFeedPanelCacheKey);
     if ([cache[@"signature"] isEqualToString:signature]) {
@@ -202,6 +205,18 @@ static NSArray *DKFeedPanelData(UIViewController *panel, NSArray *original, DKMe
     if (timerClose) {
         id m = DKFeedCustomActionModel(aweme, @"定时关闭", @"ic_clock_outlined_20", DKFeedActionBase + 12, ^(UIViewController *p) {
             DKShowTimerCloseSheet(p);
+        }, panel);
+        if (m) [added addObject:m];
+    }
+    if (authorInfo) {
+        id m = DKFeedCustomActionModel(aweme, @"作者信息", @"ic_user_outlined_20", DKFeedActionBase + 13, ^(UIViewController *p) {
+            DKShowAuthorInfoAlert(aweme, p);
+        }, panel);
+        if (m) [added addObject:m];
+    }
+    if (copyLink) {
+        id m = DKFeedCustomActionModel(aweme, @"复制分享链接", @"ic_share_outlined", DKFeedActionBase + 14, ^(__unused UIViewController *p) {
+            DKCopyAwemeShareLink(aweme);
         }, panel);
         if (m) [added addObject:m];
     }

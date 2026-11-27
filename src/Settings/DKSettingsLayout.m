@@ -99,6 +99,8 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
             DKRow(DKKeyBlockSideBarSwipe, @"ic_switch_outlined"),
             DKRow(DKKeyTopBarSearchMode, @"ic_videosearch_outlined_20"),
             DKRow(DKKeyTopChannels, @"ic_doublearrowup_outlined_20"),
+            DKRow(DKKeyTopChannelCustomTitles, @"ic_text_outlined_20"),
+            DKRow(DKKeyNearbyCityMapping, @"ic_location_outlined_20"),
             DKRow(DKKeyTopBarAlpha, @"ic_eyeslash_outlined_20"),
         ]),
         DKSection(@"未读红点", @[
@@ -250,6 +252,9 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
                     DKRow(DKKeyProfileRemoveFavoriteTab, @"ic_star_outlined_20"),
                     DKRow(DKKeyProfileRemoveLikeTab, @"ic_msgheart_outlined_20"),
                     DKRow(DKKeyProfileRemoveFootprintTab, @"ic_location_outlined_20"),
+                    DKRow(DKKeyHidePrivateWorksTab, @"ic_eyeslash_outlined_20"),
+                    DKRow(DKKeyBlockAutoEnterShowcase, @"ic_bag_outlined_20"),
+                    DKRow(DKKeyBlockProfileVisitUpload, @"ic_user_outlined_20"),
                 ]),
             ]),
         ]),
@@ -275,6 +280,9 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
                     DKRow(DKKeyLiveDefaultQuality, @"ic_tv_outlined_20"),
                     DKRow(DKKeyLiveDisablePCDN, @"ic_switch_outlined"),
                     DKRow(DKKeyLiveRealUserCount, @"ic_user_outlined_20"),
+                    DKRow(DKKeyLiveShowDuration, @"ic_clock_outlined_20"),
+                    DKRow(DKKeyLiveStreamExtract, @"ic_boxarrowdown_outlined"),
+                    DKRow(DKKeyLiveHideStatusBar, @"ic_fullscreen_outlined_16"),
                 ]),
                 DKSection(@"界面净化", @[
                     DKRow(DKKeyLiveHideEnterEffect, @"ic_eyeslash_outlined_20"),
@@ -283,6 +291,15 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
                     DKRow(DKKeyLiveHideGoodsCard, @"ic_bag_outlined_20"),
                     DKRow(DKKeyLiveHideLikeAnimation, @"ic_msgheart_outlined_20"),
                     DKRow(DKKeyLiveHideDiscovery, @"ic_videosearch_outlined_20"),
+                ]),
+                DKSection(@"直播自动化与伪装", @[
+                    DKRow(DKKeyLiveFakeFansClub, @"ic_star_outlined_20"),
+                    DKRow(DKKeyLiveFakeFansLevel, @"ic_text_outlined_20"),
+                    DKRow(DKKeyLiveAutoLuckyBag, @"ic_bag_outlined_20"),
+                    DKRow(DKKeyLiveAutoLike, @"ic_msgheart_outlined_20"),
+                    DKRow(DKKeyLiveAutoLikeCount, @"ic_text_outlined_20"),
+                    DKRow(DKKeyLiveQuickDanmaku, @"ic_comment_outlined_20"),
+                    DKRow(DKKeyLiveQuickDanmakuText, @"ic_text_outlined_20"),
                 ]),
             ]),
         ]),
@@ -512,6 +529,11 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
             DKRow(DKKeyLongPressCopyNickname, @"ic_user_outlined_20"),
             DKRow(DKKeyLongPressCopyDescription, @"ic_text_outlined_20"),
             DKRow(DKKeyLongPressCopyBio, @"ic_text_outlined_20"),
+            DKRow(DKKeyLongPressAuthorInfo, @"ic_personcircleclean_outlined_20"),
+            DKRow(DKKeyLongPressCopyShareLink, @"ic_share_outlined"),
+            DKRow(DKKeyForceDarkKeyboard, @"ic_keyboard_outlined"),
+            DKRow(DKKeyCustomInputPlaceholder, @"ic_text_outlined_20"),
+            DKRow(DKKeyReplaceDraftVideo, @"ic_video_outlined_20"),
         ]),
         DKSection(@"评论区", @[
             DKRow(DKKeyCommentCopyWithoutName, @"ic_text_outlined_20"),
@@ -535,6 +557,8 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
             DKRow(DKKeyMediaSaveCommentSticker, @"ic_emoji_outlined_20"),
             DKRow(DKKeyCommentImageNoWatermark, @"ic_removeimage_outlined_20"),
             DKRow(DKKeyCommentLivePhotoNoWatermark, @"ic_livephoto_outlined_20"),
+            DKRow(DKKeySaveCommentAudio, @"ic_mic_outlined_20"),
+            DKRow(DKKeyLocalVoicePackManage, @"ic_quaver_outlined_20"),
         ]),
         DKSection(@"私信与表情面板", @[
             DKRow(DKKeyMediaSaveChatSticker, @"ic_msg_outlined_20"),
@@ -602,8 +626,41 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
             DKRow(DKKeyChatExchangeCheat, @"ic_doublearrowcircle_outlined_20"),
             DKRow(DKKeyChatAutoMessageEnabled, @"ic_fire_outlined_20"),
             DKRow(DKKeyChatAutoMessageConfig, @"ic_text_outlined_20"),
+            DKRow(DKKeyChatKeywordReplyEnabled, @"ic_comment_outlined_20"),
+            DKRow(DKKeyChatKeywordReplyRules, @"ic_text_outlined_20"),
+            DKRow(DKKeyChatSendLinkCardEnabled, @"ic_share_outlined"),
+            DKRow(DKKeyChatLinkCardConfig, @"ic_text_outlined_20"),
             DKRow(DKKeyChatCustomBubbleTheme, @"ic_msgtwo_outlined_20"),
             DKRow(DKKeyChatImportBubbleTheme, @"ic_msgnut_outlined_20"),
+        ]),
+        DKSection(@"密友与自动抢红包", @[
+            DKRow(DKKeySecretFriendsEnabled, @"ic_eyeslash_outlined_20"),
+            DKRow(DKKeySecretFriendsList, @"ic_user_outlined_20"),
+            DKRow(DKKeySecretFriendsPasscode, @"ic_gearsimplify_outlined_20"),
+            DKRow(DKKeyAutoRedPacketEnabled, @"ic_bag_outlined_20"),
+            DKRow(DKKeyAutoRedPacketDelay, @"ic_clock_outlined_20"),
+            DKRow(DKKeyAutoRedPacketFilter, @"ic_funnel_outlined_20"),
+            DKRow(DKKeyAutoRedPacketReply, @"ic_text_outlined_20"),
+            DKRow(DKKeyAutoRedPacketSelf, @"ic_switch_outlined"),
+        ]),
+    ]);
+
+    DKSettingsPage *localSpoof = DKPage(@"本地趣味伪装", @"ic_magic_outlined_20", @[
+        DKSection(@"个人主页与认证", @[
+            DKRow(DKKeySpoofProfileEnabled, @"ic_personcircleclean_outlined_20"),
+            DKRow(DKKeySpoofProfileConfig, @"ic_text_outlined_20"),
+            DKRow(DKKeySpoofMCNEnabled, @"ic_star_outlined_20"),
+            DKRow(DKKeySpoofMCNName, @"ic_text_outlined_20"),
+            DKRow(DKKeySpoofRealNameTag, @"ic_checkmarkcircle_outlined"),
+        ]),
+        DKSection(@"作品与聊天伪装", @[
+            DKRow(DKKeySpoofAwemeEnabled, @"ic_video_outlined_20"),
+            DKRow(DKKeySpoofAwemeConfig, @"ic_text_outlined_20"),
+            DKRow(DKKeySpoofStreakEnabled, @"ic_fire_outlined_20"),
+            DKRow(DKKeySpoofStreakDays, @"ic_text_outlined_20"),
+            DKRow(DKKeySpoofLocationEnabled, @"ic_location_outlined_20"),
+            DKRow(DKKeySpoofLocationTitle, @"ic_text_outlined_20"),
+            DKRow(DKKeySpoofLocationSubTitle, @"ic_text_outlined_20"),
         ]),
     ]);
 
@@ -644,14 +701,10 @@ static NSArray<DKSettingsSection *> *DKBuildMain(void) {
         ]),
     ]);
 
-    DKSettingsLink *author = [[DKSettingsLink alloc] initWithTitle:@"作者信息"
-                                                               icon:@"ic_personcircleclean_outlined_20"
-                                                             action:DKSettingsLinkAuthor];
-
     return @[
-        DKSection(@"功能", @[ interface, appearance, glass, enhance, media, filter, chatEnhance, antiDetect ]),
+        DKSection(@"功能", @[ interface, appearance, glass, enhance, media, filter, chatEnhance, localSpoof, antiDetect ]),
         [[DKSettingsSection alloc] initWithHeader:@"DYPure" footer:kDKDisclaimer
-                                             rows:@[ tools, backup, author ]],
+                                             rows:@[ tools, backup ]],
     ];
 }
 
@@ -774,6 +827,23 @@ NSArray<NSString *> *DKSettingsLayoutRequires(NSString *key) {
             DKKeyChatReadReceiptTargets: @[ DKKeyChatDisableReadReceipt ],
             DKKeyChatCustomAudioSec: @[ DKKeyChatCustomAudioDuration ],
             DKKeyChatAutoMessageConfig: @[ DKKeyChatAutoMessageEnabled ],
+            DKKeyLiveFakeFansLevel: @[ DKKeyLiveFakeFansClub ],
+            DKKeyLiveAutoLikeCount: @[ DKKeyLiveAutoLike ],
+            DKKeyLiveQuickDanmakuText: @[ DKKeyLiveQuickDanmaku ],
+            DKKeySecretFriendsList: @[ DKKeySecretFriendsEnabled ],
+            DKKeySecretFriendsPasscode: @[ DKKeySecretFriendsEnabled ],
+            DKKeySpoofProfileConfig: @[ DKKeySpoofProfileEnabled ],
+            DKKeySpoofMCNName: @[ DKKeySpoofMCNEnabled ],
+            DKKeySpoofAwemeConfig: @[ DKKeySpoofAwemeEnabled ],
+            DKKeySpoofStreakDays: @[ DKKeySpoofStreakEnabled ],
+            DKKeySpoofLocationTitle: @[ DKKeySpoofLocationEnabled ],
+            DKKeySpoofLocationSubTitle: @[ DKKeySpoofLocationEnabled ],
+            DKKeyChatKeywordReplyRules: @[ DKKeyChatKeywordReplyEnabled ],
+            DKKeyChatLinkCardConfig: @[ DKKeyChatSendLinkCardEnabled ],
+            DKKeyAutoRedPacketDelay: @[ DKKeyAutoRedPacketEnabled ],
+            DKKeyAutoRedPacketFilter: @[ DKKeyAutoRedPacketEnabled ],
+            DKKeyAutoRedPacketReply: @[ DKKeyAutoRedPacketEnabled ],
+            DKKeyAutoRedPacketSelf: @[ DKKeyAutoRedPacketEnabled ],
         };
     });
     return (key ? requires[key] : nil) ?: @[];
