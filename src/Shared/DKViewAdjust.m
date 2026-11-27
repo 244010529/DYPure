@@ -62,8 +62,26 @@ void DKAdjustTransform(UIView *view, CGAffineTransform delta) {
     NSValue *baseValue = objc_getAssociatedObject(view, &kDKAdjustBaseTransformKey);
     CGAffineTransform current = view.transform;
     CGAffineTransform original = current;
-    if (appliedValue && baseValue && DKAdjustTransformEqual(current, appliedValue.CGAffineTransformValue)) {
-        original = baseValue.CGAffineTransformValue;
+    BOOL deltaHasScale = fabs(delta.a - 1.0) > 0.001 || fabs(delta.d - 1.0) > 0.001;
+
+    if (appliedValue && baseValue) {
+        CGAffineTransform applied = appliedValue.CGAffineTransformValue;
+        CGAffineTransform base = baseValue.CGAffineTransformValue;
+        if (DKAdjustTransformEqual(current, applied)) {
+            original = base;
+        } else if (DKAdjustTransformEqual(current, CGAffineTransformIdentity)) {
+            // Cell 复用或动画重置回单位矩阵
+            original = CGAffineTransformIdentity;
+        } else if (deltaHasScale) {
+            // 防止动画插值或平移微调导致 current != applied 时把已缩放矩阵再次累乘越缩越小
+            BOOL baseScaled = fabs(base.a - 1.0) > 0.001 || fabs(base.d - 1.0) > 0.001;
+            original = baseScaled ? CGAffineTransformIdentity : base;
+        }
+    } else if (deltaHasScale) {
+        BOOL currentScaled = fabs(current.a - 1.0) > 0.001 || fabs(current.d - 1.0) > 0.001;
+        if (currentScaled) {
+            original = CGAffineTransformIdentity;
+        }
     }
 
     if (DKAdjustTransformEqual(delta, CGAffineTransformIdentity)) {

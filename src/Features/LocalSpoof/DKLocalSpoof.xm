@@ -1,7 +1,7 @@
 //
 //  DKLocalSpoof.xm
 //  本地趣味伪装套件（D6 主页数据伪装、D7 MCN/实名标签、D8 作品数据伪装、D9 火花天数伪装、D11 位置卡片伪造）。
-//  仅修改本地显示，不影响服务端数据，零重复 Hook。
+//  全量使用 ObjC Runtime 动态返回类型校验，杜绝 NSNumber* 与基本整数类型不匹配导致的 ARC 闪退。
 //
 
 #import "DouyinHeaders.h"
@@ -10,9 +10,8 @@
 #import "DKUtils.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
-
-@interface AWEAwemeStatisticsModel : NSObject
-@end
+#import <objc/runtime.h>
+#import <stdlib.h>
 
 @interface AWEIMStreakInfoModel : NSObject
 @end
@@ -26,29 +25,42 @@
 static NSString *gDKCachedCurrentUserID = nil;
 static NSString *gDKCachedCurrentSecUID = nil;
 
-static NSString *DKSafeStringProp(id obj, NSString *key) {
-    if (!obj || !key.length) return nil;
-    SEL sel = NSSelectorFromString(key);
-    if (![obj respondsToSelector:sel]) return nil;
+// 类型安全的对象 getter 调用（严禁使用 KVC，避免递归或基本类型崩溃）
+static id DKSafeObjGetter(id obj, const char *selName) {
+    if (!obj || !selName) return nil;
+    SEL sel = sel_registerName(selName);
+    Class cls = object_getClass(obj);
+    Method m = cls ? class_getInstanceMethod(cls, sel) : NULL;
+    if (!m) return nil;
+    char *retType = method_copyReturnType(m);
+    BOOL isObj = (retType && retType[0] == '@');
+    if (retType) free(retType);
+    if (!isObj) return nil;
     @try {
-        id v = [obj valueForKey:key];
-        if ([v isKindOfClass:NSString.class] && [(NSString *)v length]) return (NSString *)v;
-        if ([v isKindOfClass:NSNumber.class]) return [(NSNumber *)v stringValue];
-    } @catch (__unused NSException *e) {}
+        return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
+    } @catch (__unused NSException *e) {
+        return nil;
+    }
+}
+
+static NSString *DKSafeStringProp(id obj, const char *selName) {
+    id v = DKSafeObjGetter(obj, selName);
+    if ([v isKindOfClass:NSString.class] && [(NSString *)v length]) return (NSString *)v;
+    if ([v isKindOfClass:NSNumber.class]) return [(NSNumber *)v stringValue];
     return nil;
 }
 
 static void DKRefreshCurrentAccountIDsIfNeeded(void) {
     if (gDKCachedCurrentUserID.length || gDKCachedCurrentSecUID.length) return;
-    // 方式 1：TIMXCurrentUserManager（抖音 IM 层常驻单例，41.2.0 已验证存在）
+    // 方式 1：TIMXCurrentUserManager（抖音 IM 层常驻单例）
     @try {
         Class timxCls = NSClassFromString(@"TIMXCurrentUserManager");
         id mgr = nil;
-        if ([timxCls respondsToSelector:@selector(sharedInstance)]) mgr = [timxCls performSelector:@selector(sharedInstance)];
-        else if ([timxCls respondsToSelector:@selector(sharedManager)]) mgr = [timxCls performSelector:@selector(sharedManager)];
+        if ([timxCls respondsToSelector:@selector(sharedInstance)]) mgr = ((id (*)(id, SEL))objc_msgSend)(timxCls, @selector(sharedInstance));
+        else if ([timxCls respondsToSelector:@selector(sharedManager)]) mgr = ((id (*)(id, SEL))objc_msgSend)(timxCls, @selector(sharedManager));
         if (mgr) {
-            NSString *aid = DKSafeStringProp(mgr, @"currentAccountID");
-            NSString *sid = DKSafeStringProp(mgr, @"currentAccountSecID");
+            NSString *aid = DKSafeStringProp(mgr, "currentAccountID");
+            NSString *sid = DKSafeStringProp(mgr, "currentAccountSecID");
             if (aid.length) gDKCachedCurrentUserID = [aid copy];
             if (sid.length) gDKCachedCurrentSecUID = [sid copy];
         }
@@ -60,13 +72,12 @@ static void DKRefreshCurrentAccountIDsIfNeeded(void) {
             if (!cls) continue;
             @try {
                 id mgr = nil;
-                if ([cls respondsToSelector:@selector(sharedInstance)]) mgr = [cls performSelector:@selector(sharedInstance)];
-                else if ([cls respondsToSelector:@selector(sharedManager)]) mgr = [cls performSelector:@selector(sharedManager)];
-                id curUser = (mgr && [mgr respondsToSelector:NSSelectorFromString(@"currentLoginUser")]) ? [mgr valueForKey:@"currentLoginUser"] : nil;
-                if (!curUser && mgr && [mgr respondsToSelector:NSSelectorFromString(@"currentUser")]) curUser = [mgr valueForKey:@"currentUser"];
+                if ([cls respondsToSelector:@selector(sharedInstance)]) mgr = ((id (*)(id, SEL))objc_msgSend)(cls, @selector(sharedInstance));
+                else if ([cls respondsToSelector:@selector(sharedManager)]) mgr = ((id (*)(id, SEL))objc_msgSend)(cls, @selector(sharedManager));
+                id curUser = DKSafeObjGetter(mgr, "currentLoginUser") ?: DKSafeObjGetter(mgr, "currentUser");
                 if (curUser) {
-                    NSString *uid = DKSafeStringProp(curUser, @"userID");
-                    NSString *sec = DKSafeStringProp(curUser, @"secUid");
+                    NSString *uid = DKSafeStringProp(curUser, "userID");
+                    NSString *sec = DKSafeStringProp(curUser, "secUid");
                     if (uid.length) gDKCachedCurrentUserID = [uid copy];
                     if (sec.length) gDKCachedCurrentSecUID = [sec copy];
                     break;
@@ -78,20 +89,25 @@ static void DKRefreshCurrentAccountIDsIfNeeded(void) {
 
 static BOOL DKIsCurrentLoginUser(id userModel) {
     if (!userModel) return NO;
-    // 先查直接布尔方法（若存在）
-    for (NSString *selName in @[@"isMe", @"isCurrentUser", @"isCurrentLoginUser"]) {
-        SEL sel = NSSelectorFromString(selName);
-        if ([userModel respondsToSelector:sel]) {
-            @try {
-                BOOL yes = ((BOOL (*)(id, SEL))objc_msgSend)(userModel, sel);
-                if (yes) return YES;
-            } @catch (__unused NSException *e) {}
-        }
+    // 先查直接布尔方法（严格校验返回类型为 B/c 才调用）
+    static const char *const kBoolSels[] = {"isMe", "isCurrentUser", "isCurrentLoginUser"};
+    Class cls = object_getClass(userModel);
+    for (size_t i = 0; i < sizeof(kBoolSels) / sizeof(kBoolSels[0]); i++) {
+        SEL sel = sel_registerName(kBoolSels[i]);
+        Method m = cls ? class_getInstanceMethod(cls, sel) : NULL;
+        if (!m) continue;
+        char *retType = method_copyReturnType(m);
+        BOOL isBool = (retType && (retType[0] == 'B' || retType[0] == 'c'));
+        if (retType) free(retType);
+        if (!isBool) continue;
+        @try {
+            if (((BOOL (*)(id, SEL))objc_msgSend)(userModel, sel)) return YES;
+        } @catch (__unused NSException *e) {}
     }
     DKRefreshCurrentAccountIDsIfNeeded();
-    NSString *uid = DKSafeStringProp(userModel, @"userID");
+    NSString *uid = DKSafeStringProp(userModel, "userID");
     if (uid.length && gDKCachedCurrentUserID.length && [uid isEqualToString:gDKCachedCurrentUserID]) return YES;
-    NSString *sec = DKSafeStringProp(userModel, @"secUid");
+    NSString *sec = DKSafeStringProp(userModel, "secUid");
     if (sec.length && gDKCachedCurrentSecUID.length && [sec isEqualToString:gDKCachedCurrentSecUID]) return YES;
     return NO;
 }
@@ -115,161 +131,196 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     return t.length ? t : nil;
 }
 
+#pragma mark - 类型安全的 Runtime 动态 Hook 安装器
+
+static void DKHookStringGetter(Class cls, const char *selName, NSString *(^provider)(id obj)) {
+    if (!cls || !selName || !provider) return;
+    SEL sel = sel_registerName(selName);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    char *retType = method_copyReturnType(m);
+    BOOL isObj = (retType && retType[0] == '@');
+    if (retType) free(retType);
+    if (!isObj) return;
+
+    __block IMP origIMP = NULL;
+    IMP newIMP = imp_implementationWithBlock(^id(id selfObj) {
+        NSString *overrideVal = provider(selfObj);
+        if (overrideVal.length) return overrideVal;
+        return origIMP ? ((id (*)(id, SEL))origIMP)(selfObj, sel) : nil;
+    });
+    origIMP = method_setImplementation(m, newIMP);
+}
+
+static void DKHookNumberGetter(Class cls, const char *selName, NSNumber *(^provider)(id obj)) {
+    if (!cls || !selName || !provider) return;
+    SEL sel = sel_registerName(selName);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    char *retType = method_copyReturnType(m);
+    char t = retType ? retType[0] : '\0';
+    if (retType) free(retType);
+
+    if (t == '@') {
+        __block IMP origIMP = NULL;
+        IMP newIMP = imp_implementationWithBlock(^id(id selfObj) {
+            NSNumber *overrideVal = provider(selfObj);
+            if (overrideVal) return overrideVal;
+            return origIMP ? ((id (*)(id, SEL))origIMP)(selfObj, sel) : nil;
+        });
+        origIMP = method_setImplementation(m, newIMP);
+    } else if (t == 'q' || t == 'Q' || t == 'l' || t == 'L' || t == 'i' || t == 'I' || t == 's' || t == 'S') {
+        __block IMP origIMP = NULL;
+        IMP newIMP = imp_implementationWithBlock(^long long(id selfObj) {
+            NSNumber *overrideVal = provider(selfObj);
+            if (overrideVal) return [overrideVal longLongValue];
+            return origIMP ? ((long long (*)(id, SEL))origIMP)(selfObj, sel) : 0;
+        });
+        origIMP = method_setImplementation(m, newIMP);
+    }
+}
+
+static void DKHookBoolGetter(Class cls, const char *selName, BOOL (^provider)(id obj)) {
+    if (!cls || !selName || !provider) return;
+    SEL sel = sel_registerName(selName);
+    Method m = class_getInstanceMethod(cls, sel);
+    if (!m) return;
+    char *retType = method_copyReturnType(m);
+    BOOL isBool = (retType && (retType[0] == 'B' || retType[0] == 'c'));
+    if (retType) free(retType);
+    if (!isBool) return;
+
+    __block IMP origIMP = NULL;
+    IMP newIMP = imp_implementationWithBlock(^BOOL(id selfObj) {
+        if (provider(selfObj)) return YES;
+        return origIMP ? ((BOOL (*)(id, SEL))origIMP)(selfObj, sel) : NO;
+    });
+    origIMP = method_setImplementation(m, newIMP);
+}
+
+static void DKInstallLocalSpoofRuntimeHooks(void) {
+    Class userCls = NSClassFromString(@"AWEUserModel");
+    if (userCls) {
+        DKHookStringGetter(userCls, "nickname", ^NSString *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                return DKTrimmedPrefString(DKKeySpoofProfileNickname);
+            }
+            return nil;
+        });
+        DKHookStringGetter(userCls, "uniqueID", ^NSString *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                return DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
+            }
+            return nil;
+        });
+        DKHookStringGetter(userCls, "shortID", ^NSString *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                return DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
+            }
+            return nil;
+        });
+
+        NSNumber *(^likesBlock)(id) = ^NSNumber *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        };
+        DKHookNumberGetter(userCls, "totalFavorited", likesBlock);
+        DKHookNumberGetter(userCls, "favoritedCount", likesBlock);
+
+        NSNumber *(^friendsBlock)(id) = ^NSNumber *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        };
+        DKHookNumberGetter(userCls, "friendsCount", friendsBlock);
+        DKHookNumberGetter(userCls, "friendCount", friendsBlock);
+
+        DKHookNumberGetter(userCls, "followingCount", ^NSNumber *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowing);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        });
+        DKHookNumberGetter(userCls, "followerCount", ^NSNumber *(id obj) {
+            if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(obj)) {
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowers);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        });
+
+        NSString *(^mcnBlock)(id) = ^NSString *(id obj) {
+            if (DKPrefBool(DKKeySpoofMCNEnabled) && DKIsCurrentLoginUser(obj)) {
+                NSString *mcn = DKTrimmedPrefString(DKKeySpoofMCNName);
+                return mcn.length ? mcn : @"DYPure 传媒";
+            }
+            return nil;
+        };
+        DKHookStringGetter(userCls, "mcnName", mcnBlock);
+        DKHookStringGetter(userCls, "enterpriseVerifyReason", mcnBlock);
+
+        DKHookStringGetter(userCls, "customVerify", ^NSString *(id obj) {
+            if (DKPrefBool(DKKeySpoofRealNameTag) && DKIsCurrentLoginUser(obj)) {
+                return @"已实名";
+            }
+            return nil;
+        });
+        DKHookBoolGetter(userCls, "isVerified", ^BOOL(id obj) {
+            return DKPrefBool(DKKeySpoofRealNameTag) && DKIsCurrentLoginUser(obj);
+        });
+    }
+
+    Class statCls = NSClassFromString(@"AWEAwemeStatisticsModel");
+    if (statCls) {
+        DKHookNumberGetter(statCls, "diggCount", ^NSNumber *(__unused id obj) {
+            if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
+                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 0);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        });
+        DKHookNumberGetter(statCls, "commentCount", ^NSNumber *(__unused id obj) {
+            if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
+                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 1);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        });
+        DKHookNumberGetter(statCls, "shareCount", ^NSNumber *(__unused id obj) {
+            if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
+                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 2);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        });
+        DKHookNumberGetter(statCls, "collectCount", ^NSNumber *(__unused id obj) {
+            if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
+                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 3);
+                if (v.length) return @([v longLongValue]);
+            }
+            return nil;
+        });
+    }
+}
+
 #pragma mark - 自动捕获自己主页的 userID（兜底保证 100% 识别当前用户）
 
 %hook AWEUserHomeViewControllerV2
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
-    @try {
-        id user = nil;
-        if ([self respondsToSelector:NSSelectorFromString(@"user")]) user = [self valueForKey:@"user"];
-        else if ([self respondsToSelector:NSSelectorFromString(@"userModel")]) user = [self valueForKey:@"userModel"];
-        if (user) {
-            NSString *uid = DKSafeStringProp(user, @"userID");
-            NSString *sec = DKSafeStringProp(user, @"secUid");
-            if (uid.length) gDKCachedCurrentUserID = [uid copy];
-            if (sec.length) gDKCachedCurrentSecUID = [sec copy];
-        }
-    } @catch (__unused NSException *e) {}
-}
-%end
-
-#pragma mark - D6 主页数据伪装 & D7 MCN/实名标签
-
-%hook AWEUserModel
-- (NSString *)nickname {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileNickname);
-        if (v.length) return v;
+    id user = DKSafeObjGetter(self, "user") ?: DKSafeObjGetter(self, "userModel");
+    if (user) {
+        NSString *uid = DKSafeStringProp(user, "userID");
+        NSString *sec = DKSafeStringProp(user, "secUid");
+        if (uid.length) gDKCachedCurrentUserID = [uid copy];
+        if (sec.length) gDKCachedCurrentSecUID = [sec copy];
     }
-    return %orig;
-}
-
-- (NSString *)uniqueID {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
-        if (v.length) return v;
-    }
-    return %orig;
-}
-
-- (NSString *)shortID {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
-        if (v.length) return v;
-    }
-    return %orig;
-}
-
-- (NSNumber *)totalFavorited {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-
-- (NSNumber *)favoritedCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-
-- (NSNumber *)friendsCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-
-- (NSNumber *)friendCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-
-- (NSNumber *)followingCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowing);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-
-- (NSNumber *)followerCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowers);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-
-- (NSString *)mcnName {
-    if (DKPrefBool(DKKeySpoofMCNEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *mcn = DKTrimmedPrefString(DKKeySpoofMCNName);
-        return mcn.length ? mcn : @"DYPure 传媒";
-    }
-    return %orig;
-}
-
-- (NSString *)enterpriseVerifyReason {
-    if (DKPrefBool(DKKeySpoofMCNEnabled) && DKIsCurrentLoginUser(self)) {
-        NSString *mcn = DKTrimmedPrefString(DKKeySpoofMCNName);
-        return mcn.length ? mcn : @"DYPure 传媒";
-    }
-    return %orig;
-}
-
-- (NSString *)customVerify {
-    if (DKPrefBool(DKKeySpoofRealNameTag) && DKIsCurrentLoginUser(self)) {
-        return @"已实名";
-    }
-    return %orig;
-}
-
-- (BOOL)isVerified {
-    if (DKPrefBool(DKKeySpoofRealNameTag) && DKIsCurrentLoginUser(self)) {
-        return YES;
-    }
-    return %orig;
-}
-%end
-
-#pragma mark - D8 作品数据本地伪装
-
-%hook AWEAwemeStatisticsModel
-- (NSNumber *)diggCount {
-    if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
-        NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 0);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-- (NSNumber *)commentCount {
-    if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
-        NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 1);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-- (NSNumber *)shareCount {
-    if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
-        NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 2);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
-}
-- (NSNumber *)collectCount {
-    if (DKPrefBool(DKKeySpoofAwemeEnabled)) {
-        NSString *v = DKPartAt(DKPipeParts(DKKeySpoofAwemeConfig), 3);
-        if (v.length) return @([v longLongValue]);
-    }
-    return %orig;
 }
 %end
 
@@ -312,6 +363,8 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
 %end
 
 %ctor {
+    DKInstallLocalSpoofRuntimeHooks();
+
     DKSettingsRegister(DKKeySpoofProfileEnabled, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeySpoofProfileEnabled, @"个人主页数据伪装", @"仅本地可见，分别自定义自己主页的昵称、抖音号、获赞、互关、关注与粉丝数");
     });

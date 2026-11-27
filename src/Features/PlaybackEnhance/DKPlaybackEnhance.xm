@@ -27,12 +27,49 @@
 
 static BOOL gDKSpeedGestureActive = NO;
 static CGFloat gDKSpeedGestureCurrent = 2.0;
-static CGFloat gDKSpeedGestureInitialX = 0.0;
+static CGFloat gDKSpeedGestureStartY = 0.0;
+static CGFloat gDKSpeedGestureLastX = 0.0;
+static CGFloat gDKSpeedGestureLastY = 0.0;
+static BOOL gDKSpeedSlideLocked = NO;
 static BOOL gDKSpeedAdjustedInGesture = NO;
-static NSTimeInterval gDKSpeedAdjustedTimestamp = 0.0;
+static BOOL gDKIsApplyingCustomSpeed = NO;
+static __weak id gDKActiveSpeedController = nil;
 
 static float DKParseFloatSetting(NSString *key, float fallback);
 static UIWindow *DKPrimaryKeyWindow(void);
+static __weak id gDKActivePlayerVC = nil;
+
+static void DKApplyCustomSpeedNow(id controller, double speed) {
+    if (speed < 0.25 || speed > 4.0) return;
+    gDKIsApplyingCustomSpeed = YES;
+    @try {
+        if (controller && [controller respondsToSelector:@selector(changeSpeed:)]) {
+            ((void (*)(id, SEL, double))objc_msgSend)(controller, @selector(changeSpeed:), speed);
+        }
+        id player = gDKActivePlayerVC;
+        if (player && [player respondsToSelector:@selector(adjustPlaybackSpeed:)]) {
+            ((void (*)(id, SEL, double))objc_msgSend)(player, @selector(adjustPlaybackSpeed:), speed);
+        }
+    } @catch (__unused NSException *e) {}
+    gDKIsApplyingCustomSpeed = NO;
+}
+
+static double DKInterceptPlaybackSpeed(double incomingSpeed) {
+    if (gDKIsApplyingCustomSpeed || !DKPrefBool(DKKeyLongPressSpeedGesture) || !gDKSpeedAdjustedInGesture || gDKSpeedGestureCurrent < 0.5) {
+        return incomingSpeed;
+    }
+    // 非长按手势中恢复 1.0x，说明用户主动退出了倍速锁定
+    if (!gDKSpeedGestureActive && fabs(incomingSpeed - 1.0) < 0.02) {
+        gDKSpeedAdjustedInGesture = NO;
+        gDKSpeedSlideLocked = NO;
+        return incomingSpeed;
+    }
+    // 抖音原生在下滑锁定瞬间会硬编码写回 2.0x，这里强制改写为用户调好的倍速
+    if (incomingSpeed > 1.05) {
+        return (double)gDKSpeedGestureCurrent;
+    }
+    return incomingSpeed;
+}
 
 static NSString *DKFormatSpeedNumber(CGFloat speed) {
     NSString *s = [NSString stringWithFormat:@"%.2f", speed];
@@ -126,26 +163,36 @@ static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
     if (![gesture isKindOfClass:UIGestureRecognizer.class]) return;
     UIGestureRecognizer *g = (UIGestureRecognizer *)gesture;
     CGPoint loc = [g locationInView:g.view];
+    gDKActiveSpeedController = controller;
     if (g.state == UIGestureRecognizerStateBegan) {
-        gDKSpeedGestureInitialX = loc.x;
+        gDKSpeedGestureStartY = loc.y;
+        gDKSpeedGestureLastX = loc.x;
+        gDKSpeedGestureLastY = loc.y;
+        gDKSpeedSlideLocked = NO;
         gDKSpeedGestureActive = YES;
         gDKSpeedAdjustedInGesture = NO;
         gDKSpeedGestureCurrent = (CGFloat)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
     } else if (g.state == UIGestureRecognizerStateChanged && gDKSpeedGestureActive) {
-        CGFloat deltaX = loc.x - gDKSpeedGestureInitialX;
-        if (fabs(deltaX) >= 16.0) {
+        // 一旦明显向下拖动进入“下拉锁定”区域（>= 24pt），立即冻结档位，防止下拉途中手偏导致误改倍速
+        CGFloat totalDownY = loc.y - gDKSpeedGestureStartY;
+        if (totalDownY >= 24.0) {
+            gDKSpeedSlideLocked = YES;
+            return;
+        }
+        if (gDKSpeedSlideLocked) return;
+
+        CGFloat deltaX = loc.x - gDKSpeedGestureLastX;
+        CGFloat deltaY = loc.y - gDKSpeedGestureLastY;
+        // 必须水平位移 >= 16pt 且明显偏水平（|dx| > |dy| * 1.5）才调节档位
+        if (fabs(deltaX) >= 16.0 && fabs(deltaX) > fabs(deltaY) * 1.5) {
             CGFloat nextSpeed = gDKSpeedGestureCurrent + ((deltaX > 0) ? 0.25 : -0.25);
             nextSpeed = MAX(0.5, MIN(3.0, nextSpeed));
             if (fabs(nextSpeed - gDKSpeedGestureCurrent) > 0.01) {
                 gDKSpeedGestureCurrent = nextSpeed;
-                gDKSpeedGestureInitialX = loc.x;
+                gDKSpeedGestureLastX = loc.x;
+                gDKSpeedGestureLastY = loc.y;
                 gDKSpeedAdjustedInGesture = YES;
-                gDKSpeedAdjustedTimestamp = NSDate.date.timeIntervalSince1970;
-                if ([controller respondsToSelector:@selector(changeSpeed:)]) {
-                    @try {
-                        ((void (*)(id, SEL, double))objc_msgSend)(controller, @selector(changeSpeed:), (double)nextSpeed);
-                    } @catch (__unused NSException *e) {}
-                }
+                DKApplyCustomSpeedNow(controller, (double)nextSpeed);
                 DKSyncFastSpeedTipLabels(nextSpeed);
                 UIImpactFeedbackGenerator *fb = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
                 [fb impactOccurred];
@@ -154,8 +201,25 @@ static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
         gDKSpeedGestureActive = NO;
         if (gDKSpeedAdjustedInGesture) {
-            gDKSpeedAdjustedTimestamp = NSDate.date.timeIntervalSince1970;
+            double lockedSpeed = (double)gDKSpeedGestureCurrent;
+            BOOL wasSlideLocked = gDKSpeedSlideLocked;
             DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
+            if (wasSlideLocked) {
+                __weak id weakCtrl = controller;
+                DKApplyCustomSpeedNow(weakCtrl, lockedSpeed);
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (gDKSpeedAdjustedInGesture) {
+                        DKApplyCustomSpeedNow(weakCtrl ?: gDKActiveSpeedController, lockedSpeed);
+                        DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
+                    }
+                });
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (gDKSpeedAdjustedInGesture) {
+                        DKApplyCustomSpeedNow(weakCtrl ?: gDKActiveSpeedController, lockedSpeed);
+                        DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
+                    }
+                });
+            }
         }
     }
 }
@@ -271,7 +335,6 @@ void DKShowTimerCloseSheet(UIViewController *presenter) {
 
 static DKFloatingToolButton *gDKSpeedBtn = nil;
 static DKFloatingToolButton *gDKClearBtn = nil;
-static __weak id gDKActivePlayerVC = nil;
 
 static UIWindow *DKPrimaryKeyWindow(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -388,6 +451,7 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
     %orig;
     gDKActivePlayerVC = self;
     gDKSpeedAdjustedInGesture = NO;
+    gDKSpeedSlideLocked = NO;
     float target = DKPrefBool(DKKeyFloatSpeedButton) && !DKPrefBool(DKKeyFloatSpeedAutoRestore)
         ? gDKCurrentFloatSpeed
         : DKParseFloatSetting(DKKeyDefaultPlaybackSpeed, 1.0f);
@@ -398,6 +462,9 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
         @catch (__unused NSException *e) {}
     }
 }
+- (void)adjustPlaybackSpeed:(double)speed {
+    %orig(DKInterceptPlaybackSpeed(speed));
+}
 %end
 
 %hook AWEDPlayerFeedPlayerViewController
@@ -405,6 +472,7 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
     %orig;
     gDKActivePlayerVC = self;
     gDKSpeedAdjustedInGesture = NO;
+    gDKSpeedSlideLocked = NO;
     float target = DKPrefBool(DKKeyFloatSpeedButton) && !DKPrefBool(DKKeyFloatSpeedAutoRestore)
         ? gDKCurrentFloatSpeed
         : DKParseFloatSetting(DKKeyDefaultPlaybackSpeed, 1.0f);
@@ -413,11 +481,17 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
         @catch (__unused NSException *e) {}
     }
 }
+- (void)adjustPlaybackSpeed:(double)speed {
+    %orig(DKInterceptPlaybackSpeed(speed));
+}
 %end
 
 %hook AWEPlayInteractionSpeedController
 - (double)longPressFastSpeedValue {
     return DKEffectiveLongPressFastSpeed(%orig);
+}
+- (void)changeSpeed:(double)speed {
+    %orig(DKInterceptPlaybackSpeed(speed));
 }
 - (void)handleLongPressFastSpeed:(UILongPressGestureRecognizer *)gesture {
     %orig;
@@ -428,6 +502,9 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
 %hook AWEDSpeedCoreContainer
 - (double)longPressFastSpeedValue {
     return DKEffectiveLongPressFastSpeed(%orig);
+}
+- (void)changeSpeed:(double)speed {
+    %orig(DKInterceptPlaybackSpeed(speed));
 }
 - (void)handleFastSpeed:(id)gesture {
     %orig;
