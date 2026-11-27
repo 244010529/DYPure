@@ -11,6 +11,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <stdlib.h>
 
 static NSTimer *gDKTimerClose = nil;
 static NSDate *gDKTimerCloseTarget = nil;

@@ -5,6 +5,8 @@
 
 TARGET = iphone:clang:latest:14.0
 ARCHS = arm64
+DEBUG = 0
+FINALPACKAGE = 1
 
 INSTALL_TARGET_PROCESSES = Aweme
 
@@ -37,6 +39,8 @@ clean::
 dylib::
 	@rm -rf .theos packages
 	@mkdir -p packages
-	@$(MAKE) all FINALPACKAGE=1
-	@cp -f "$(THEOS_OBJ_DIR)/DYPure.dylib" packages/DYPure.dylib
+	@$(MAKE) all FINALPACKAGE=1 DEBUG=0
+	@DYLIB=$$(find .theos/obj -maxdepth 3 -name 'DYPure.dylib' | head -n 1); \
+	 if [ -z "$$DYLIB" ]; then echo "error: DYPure.dylib not found"; exit 1; fi; \
+	 cp -f "$$DYLIB" packages/DYPure.dylib
 	@echo "==> 非越狱独立 arm64 成品: packages/DYPure.dylib"

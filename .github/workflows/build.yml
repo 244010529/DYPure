@@ -51,7 +51,12 @@ jobs:
 
       - name: Build standalone arm64 dylib
         run: |
-          make dylib
+          set -o pipefail
+          make dylib 2>&1 | tee build.log || {
+            echo "================ COMPILE/LINK ERRORS ================"
+            grep -nE "error:|Undefined symbols|ld:|fatal error" build.log | tail -n 60 || true
+            exit 1
+          }
 
       - name: Verify non-jailbreak arm64 dylib
         run: |
