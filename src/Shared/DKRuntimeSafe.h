@@ -5,6 +5,10 @@
 
 #import <Foundation/Foundation.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// 类型安全的对象 getter 调用（严格校验返回类型为 '@' 后再 objc_msgSend，不使用 KVC）。
@@ -26,3 +30,7 @@ void DKHookSafeNumberGetter(Class _Nullable cls, const char *selName, NSNumber *
 void DKHookSafeBoolGetter(Class _Nullable cls, const char *selName, NSNumber * _Nullable (^provider)(id obj));
 
 NS_ASSUME_NONNULL_END
+
+#ifdef __cplusplus
+}
+#endif

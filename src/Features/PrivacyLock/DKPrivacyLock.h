@@ -5,6 +5,10 @@
 
 #import <UIKit/UIKit.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// 返回当前机型支持的验证方式文案（如「Face ID」「Touch ID」「系统锁屏密码」「自定义密码」）。
@@ -14,3 +18,7 @@ NSString *DKPrivacyLockCapabilityLabel(void);
 void DKPrivacyLockVerifyForSettings(UIViewController * _Nullable presenter, dispatch_block_t onSuccess);
 
 NS_ASSUME_NONNULL_END
+
+#ifdef __cplusplus
+}
+#endif
