@@ -9,6 +9,7 @@
 #import "DKSettings.h"
 #import "DKUtils.h"
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
 
 @interface AWEAwemeStatisticsModel : NSObject
 @end
@@ -18,6 +19,89 @@
 
 @interface AWEIMLocationMessage : NSObject
 @end
+
+@interface AWEUserHomeViewControllerV2 : UIViewController
+@end
+
+static NSString *gDKCachedCurrentUserID = nil;
+static NSString *gDKCachedCurrentSecUID = nil;
+
+static NSString *DKSafeStringProp(id obj, NSString *key) {
+    if (!obj || !key.length) return nil;
+    SEL sel = NSSelectorFromString(key);
+    if (![obj respondsToSelector:sel]) return nil;
+    @try {
+        id v = [obj valueForKey:key];
+        if ([v isKindOfClass:NSString.class] && [(NSString *)v length]) return (NSString *)v;
+        if ([v isKindOfClass:NSNumber.class]) return [(NSNumber *)v stringValue];
+    } @catch (__unused NSException *e) {}
+    return nil;
+}
+
+static void DKRefreshCurrentAccountIDsIfNeeded(void) {
+    if (gDKCachedCurrentUserID.length || gDKCachedCurrentSecUID.length) return;
+    // 方式 1：TIMXCurrentUserManager（抖音 IM 层常驻单例，41.2.0 已验证存在）
+    @try {
+        Class timxCls = NSClassFromString(@"TIMXCurrentUserManager");
+        id mgr = nil;
+        if ([timxCls respondsToSelector:@selector(sharedInstance)]) mgr = [timxCls performSelector:@selector(sharedInstance)];
+        else if ([timxCls respondsToSelector:@selector(sharedManager)]) mgr = [timxCls performSelector:@selector(sharedManager)];
+        if (mgr) {
+            NSString *aid = DKSafeStringProp(mgr, @"currentAccountID");
+            NSString *sid = DKSafeStringProp(mgr, @"currentAccountSecID");
+            if (aid.length) gDKCachedCurrentUserID = [aid copy];
+            if (sid.length) gDKCachedCurrentSecUID = [sid copy];
+        }
+    } @catch (__unused NSException *e) {}
+    // 方式 2：AWEAccountManager / AWEUserService
+    if (!gDKCachedCurrentUserID.length) {
+        for (NSString *clsName in @[@"AWEAccountManager", @"AWEUserService"]) {
+            Class cls = NSClassFromString(clsName);
+            if (!cls) continue;
+            @try {
+                id mgr = nil;
+                if ([cls respondsToSelector:@selector(sharedInstance)]) mgr = [cls performSelector:@selector(sharedInstance)];
+                else if ([cls respondsToSelector:@selector(sharedManager)]) mgr = [cls performSelector:@selector(sharedManager)];
+                id curUser = (mgr && [mgr respondsToSelector:NSSelectorFromString(@"currentLoginUser")]) ? [mgr valueForKey:@"currentLoginUser"] : nil;
+                if (!curUser && mgr && [mgr respondsToSelector:NSSelectorFromString(@"currentUser")]) curUser = [mgr valueForKey:@"currentUser"];
+                if (curUser) {
+                    NSString *uid = DKSafeStringProp(curUser, @"userID");
+                    NSString *sec = DKSafeStringProp(curUser, @"secUid");
+                    if (uid.length) gDKCachedCurrentUserID = [uid copy];
+                    if (sec.length) gDKCachedCurrentSecUID = [sec copy];
+                    break;
+                }
+            } @catch (__unused NSException *e) {}
+        }
+    }
+}
+
+static BOOL DKIsCurrentLoginUser(id userModel) {
+    if (!userModel) return NO;
+    // 先查直接布尔方法（若存在）
+    for (NSString *selName in @[@"isMe", @"isCurrentUser", @"isCurrentLoginUser"]) {
+        SEL sel = NSSelectorFromString(selName);
+        if ([userModel respondsToSelector:sel]) {
+            @try {
+                BOOL yes = ((BOOL (*)(id, SEL))objc_msgSend)(userModel, sel);
+                if (yes) return YES;
+            } @catch (__unused NSException *e) {}
+        }
+    }
+    DKRefreshCurrentAccountIDsIfNeeded();
+    NSString *uid = DKSafeStringProp(userModel, @"userID");
+    if (uid.length && gDKCachedCurrentUserID.length && [uid isEqualToString:gDKCachedCurrentUserID]) return YES;
+    NSString *sec = DKSafeStringProp(userModel, @"secUid");
+    if (sec.length && gDKCachedCurrentSecUID.length && [sec isEqualToString:gDKCachedCurrentSecUID]) return YES;
+    return NO;
+}
+
+static NSString *DKTrimmedPrefString(NSString *key) {
+    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:key];
+    if (!raw.length) return nil;
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return t.length ? t : nil;
+}
 
 static NSArray<NSString *> *DKPipeParts(NSString *key) {
     NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:key];
@@ -31,106 +115,126 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     return t.length ? t : nil;
 }
 
-static NSString *DKTrimmedPrefString(NSString *key) {
-    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:key];
-    if (!raw.length) return nil;
-    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    return t.length ? t : nil;
+#pragma mark - 自动捕获自己主页的 userID（兜底保证 100% 识别当前用户）
+
+%hook AWEUserHomeViewControllerV2
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    @try {
+        id user = nil;
+        if ([self respondsToSelector:NSSelectorFromString(@"user")]) user = [self valueForKey:@"user"];
+        else if ([self respondsToSelector:NSSelectorFromString(@"userModel")]) user = [self valueForKey:@"userModel"];
+        if (user) {
+            NSString *uid = DKSafeStringProp(user, @"userID");
+            NSString *sec = DKSafeStringProp(user, @"secUid");
+            if (uid.length) gDKCachedCurrentUserID = [uid copy];
+            if (sec.length) gDKCachedCurrentSecUID = [sec copy];
+        }
+    } @catch (__unused NSException *e) {}
 }
+%end
 
 #pragma mark - D6 主页数据伪装 & D7 MCN/实名标签
 
 %hook AWEUserModel
 - (NSString *)nickname {
-    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileNickname);
-                if (v.length) return v;
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileNickname);
+        if (v.length) return v;
     }
     return %orig;
 }
 
 - (NSString *)uniqueID {
-    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
-                if (v.length) return v;
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
+        if (v.length) return v;
+    }
+    return %orig;
+}
+
+- (NSString *)shortID {
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
+        if (v.length) return v;
     }
     return %orig;
 }
 
 - (NSNumber *)totalFavorited {
-    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
-                if (v.length) return @([v longLongValue]);
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
+        if (v.length) return @([v longLongValue]);
+    }
+    return %orig;
+}
+
+- (NSNumber *)favoritedCount {
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
+        if (v.length) return @([v longLongValue]);
     }
     return %orig;
 }
 
 - (NSNumber *)friendsCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
-                if (v.length) return @([v longLongValue]);
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
+        if (v.length) return @([v longLongValue]);
+    }
+    return %orig;
+}
+
+- (NSNumber *)friendCount {
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
+        if (v.length) return @([v longLongValue]);
     }
     return %orig;
 }
 
 - (NSNumber *)followingCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowing);
-                if (v.length) return @([v longLongValue]);
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowing);
+        if (v.length) return @([v longLongValue]);
     }
     return %orig;
 }
 
 - (NSNumber *)followerCount {
-    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowers);
-                if (v.length) return @([v longLongValue]);
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofProfileEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowers);
+        if (v.length) return @([v longLongValue]);
+    }
+    return %orig;
+}
+
+- (NSString *)mcnName {
+    if (DKPrefBool(DKKeySpoofMCNEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *mcn = DKTrimmedPrefString(DKKeySpoofMCNName);
+        return mcn.length ? mcn : @"DYPure 传媒";
     }
     return %orig;
 }
 
 - (NSString *)enterpriseVerifyReason {
-    if (DKPrefBool(DKKeySpoofMCNEnabled)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *mcn = [NSUserDefaults.standardUserDefaults stringForKey:DKKeySpoofMCNName];
-                if (mcn.length) return mcn;
-                return @"DYPure 传媒";
-            }
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofMCNEnabled) && DKIsCurrentLoginUser(self)) {
+        NSString *mcn = DKTrimmedPrefString(DKKeySpoofMCNName);
+        return mcn.length ? mcn : @"DYPure 传媒";
+    }
+    return %orig;
+}
+
+- (NSString *)customVerify {
+    if (DKPrefBool(DKKeySpoofRealNameTag) && DKIsCurrentLoginUser(self)) {
+        return @"已实名";
     }
     return %orig;
 }
 
 - (BOOL)isVerified {
-    if (DKPrefBool(DKKeySpoofRealNameTag)) {
-        @try {
-            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) return YES;
-        } @catch (__unused NSException *e) {}
+    if (DKPrefBool(DKKeySpoofRealNameTag) && DKIsCurrentLoginUser(self)) {
+        return YES;
     }
     return %orig;
 }
@@ -186,14 +290,21 @@ static NSString *DKTrimmedPrefString(NSString *key) {
 %hook AWEIMLocationMessage
 - (NSString *)poiName {
     if (DKPrefBool(DKKeySpoofLocationEnabled)) {
-        NSString *t = [NSUserDefaults.standardUserDefaults stringForKey:DKKeySpoofLocationTitle];
+        NSString *t = DKTrimmedPrefString(DKKeySpoofLocationTitle);
         if (t.length) return t;
     }
     return %orig;
 }
 - (NSString *)poiAddress {
     if (DKPrefBool(DKKeySpoofLocationEnabled)) {
-        NSString *sub = [NSUserDefaults.standardUserDefaults stringForKey:DKKeySpoofLocationSubTitle];
+        NSString *sub = DKTrimmedPrefString(DKKeySpoofLocationSubTitle);
+        if (sub.length) return sub;
+    }
+    return %orig;
+}
+- (NSString *)address {
+    if (DKPrefBool(DKKeySpoofLocationEnabled)) {
+        NSString *sub = DKTrimmedPrefString(DKKeySpoofLocationSubTitle);
         if (sub.length) return sub;
     }
     return %orig;

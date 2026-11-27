@@ -770,20 +770,28 @@ static void DKNotiRefreshVisible(void) {
 
 %end
 
-// 文案在布局之后才写入；只靠 layoutSubviews 会首帧漏藏，拖一下才消失。
+%end
+
+extern NSString *DKRewriteFastSpeedTextIfNeeded(NSString *text);
+extern NSAttributedString *DKRewriteFastSpeedAttributedTextIfNeeded(NSAttributedString *attrText);
+
+%group DKUILabelUnifiedHooks
+// 文案在布局之后才写入；只靠 layoutSubviews 会首帧漏藏，同时同步接管长按左右滑调速提示避免跳回 2 倍。
 %hook UILabel
 
 - (void)setText:(NSString *)text {
-    %orig;
-    if (DKNotiEnabled() && DKNotiIsHintText(text) && DKNotiCommonOf(self)) {
+    NSString *rewritten = DKRewriteFastSpeedTextIfNeeded(text);
+    %orig(rewritten);
+    if (DKNotiEnabled() && DKNotiIsHintText(rewritten) && DKNotiCommonOf(self)) {
         DKNotiHideHintLabel(self);
     }
     DKNotiReapplyInk(self);
 }
 
 - (void)setAttributedText:(NSAttributedString *)text {
-    %orig;
-    if (DKNotiEnabled() && DKNotiIsHintText(text.string) && DKNotiCommonOf(self)) {
+    NSAttributedString *rewritten = DKRewriteFastSpeedAttributedTextIfNeeded(text);
+    %orig(rewritten);
+    if (DKNotiEnabled() && DKNotiIsHintText(rewritten.string) && DKNotiCommonOf(self)) {
         DKNotiHideHintLabel(self);
     }
     DKNotiReapplyInk(self);
@@ -806,7 +814,6 @@ static void DKNotiRefreshVisible(void) {
 }
 
 %end
-
 %end
 
 #pragma mark - 设置
@@ -848,6 +855,7 @@ static void DKNotiRefreshVisible(void) {
         return DKSettingsWithInfo(item, @"应用内通知玻璃横幅的圆角大小：0% 为抖音默认圆角，100% 为胶囊形。");
     });
 
+    %init(DKUILabelUnifiedHooks);
     if (DKGlassOSAvailable()) {
         %init(DKInnerNotificationGlassHooks);
     }

@@ -1,6 +1,6 @@
 Package: com.dypure.tweak
 Name: DYPure
-Version: 1.1.2
+Version: 1.1.3
 Architecture: iphoneos-arm
 Description: DYPure 抖音非越狱纯净增强插件（整合 DYKiller + DYYY + Yuki）
 Section: Tweaks
