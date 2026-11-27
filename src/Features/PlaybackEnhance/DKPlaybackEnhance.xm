@@ -19,6 +19,49 @@
 @interface AWEDPlayerFeedPlayerViewController : UIViewController
 @end
 
+@interface AWEPlayInteractionSpeedController : NSObject
+@end
+
+@interface AWEDSpeedCoreContainer : NSObject
+@end
+
+static BOOL gDKSpeedGestureActive = NO;
+static CGFloat gDKSpeedGestureCurrent = 2.0;
+static CGFloat gDKSpeedGestureInitialY = 0.0;
+
+static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
+    if (!DKPrefBool(DKKeyLongPressSpeedGesture)) return;
+    if (![gesture isKindOfClass:UIGestureRecognizer.class]) return;
+    UIGestureRecognizer *g = (UIGestureRecognizer *)gesture;
+    CGPoint loc = [g locationInView:g.view];
+    if (g.state == UIGestureRecognizerStateBegan) {
+        gDKSpeedGestureInitialY = loc.y;
+        gDKSpeedGestureActive = YES;
+        gDKSpeedGestureCurrent = (CGFloat)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
+    } else if (g.state == UIGestureRecognizerStateChanged && gDKSpeedGestureActive) {
+        CGFloat deltaY = loc.y - gDKSpeedGestureInitialY;
+        if (fabs(deltaY) > 10.0) {
+            CGFloat nextSpeed = gDKSpeedGestureCurrent + ((deltaY > 0) ? 0.25 : -0.25);
+            nextSpeed = MAX(0.5, MIN(3.0, nextSpeed));
+            if (fabs(nextSpeed - gDKSpeedGestureCurrent) > 0.01) {
+                gDKSpeedGestureCurrent = nextSpeed;
+                gDKSpeedGestureInitialY = loc.y;
+                if ([controller respondsToSelector:@selector(changeSpeed:)]) {
+                    @try {
+                        ((void (*)(id, SEL, double))objc_msgSend)(controller, @selector(changeSpeed:), (double)nextSpeed);
+                    } @catch (__unused NSException *e) {}
+                }
+                UIImpactFeedbackGenerator *fb = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+                [fb impactOccurred];
+            }
+        }
+    } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+        gDKSpeedGestureActive = NO;
+        gDKSpeedGestureCurrent = 0.0;
+        gDKSpeedGestureInitialY = 0.0;
+    }
+}
+
 static NSTimer *gDKTimerClose = nil;
 static NSDate *gDKTimerCloseTarget = nil;
 static BOOL gDKClearScreenActive = NO;
@@ -278,6 +321,10 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
     if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
     return %orig;
 }
+- (void)handleLongPressFastSpeed:(UILongPressGestureRecognizer *)gesture {
+    %orig;
+    DKHandleLongPressSpeedGesture(self, gesture);
+}
 %end
 
 %hook AWEDSpeedCoreContainer
@@ -285,6 +332,10 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
     NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyLongPressSpeedValue];
     if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
     return %orig;
+}
+- (void)handleFastSpeed:(id)gesture {
+    %orig;
+    DKHandleLongPressSpeedGesture(self, gesture);
 }
 %end
 
