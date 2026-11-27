@@ -21,7 +21,7 @@
 @interface AWEIMReusableCommonCell : UITableViewCell
 @end
 
-@interface AWENormalModeTabBarGeneralButton (DYPureLongPress)
+@interface AWENormalModeTabBarGeneralButton : UIButton
 @end
 
 static NSString *const kDKRecallNotification = @"DYKillerChatRecallNotification";
