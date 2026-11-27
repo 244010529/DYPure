@@ -29,6 +29,8 @@ static BOOL gDKSpeedGestureActive = NO;
 static CGFloat gDKSpeedGestureCurrent = 2.0;
 static CGFloat gDKSpeedGestureInitialY = 0.0;
 
+static float DKParseFloatSetting(NSString *key, float fallback);
+
 static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
     if (!DKPrefBool(DKKeyLongPressSpeedGesture)) return;
     if (![gesture isKindOfClass:UIGestureRecognizer.class]) return;
