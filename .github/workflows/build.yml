@@ -1,0 +1,81 @@
+name: Build DYPure Non-Jailbreak arm64 Dylib
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'src/**'
+      - 'Makefile'
+      - 'control'
+      - 'DYPure.plist'
+      - '.github/**'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-arm64-dylib:
+    # 固定 macos-26：液态玻璃模块需要 Xcode 自带的 iOS 26 SDK（UIGlassEffect / UICornerConfiguration）
+    runs-on: macos-26
+    env:
+      THEOS_LOGOS_REV: a62370066a97e36d59b200a9fa10c5091f5e8972
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          version=$(awk -F': *' '$1 == "Version" { print $2; exit }' control)
+          echo "version=${version:-1.0.0}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve Theos cache key
+        run: |
+          theos_head=$(git ls-remote https://github.com/theos/theos HEAD | cut -f 1)
+          sdks_head=$(git ls-remote https://github.com/theos/sdks HEAD | cut -f 1)
+          echo "THEOS_CACHE_KEY=${{ runner.os }}-theos-${theos_head}-${sdks_head}-logos-${THEOS_LOGOS_REV}" >> "$GITHUB_ENV"
+
+      - name: Cache Theos toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/theos
+          key: ${{ env.THEOS_CACHE_KEY }}
+
+      - name: Setup Theos toolchain
+        run: bash .github/scripts/setup-theos.sh
+
+      - name: Build standalone arm64 dylib
+        run: |
+          make dylib
+
+      - name: Verify non-jailbreak arm64 dylib
+        run: |
+          DYLIB="packages/DYPure.dylib"
+          test -f "$DYLIB"
+          echo "=== file ==="
+          file "$DYLIB"
+          if ! lipo -archs "$DYLIB" | grep -qx "arm64"; then
+            echo "ERROR: Expected pure arm64 binary, got: $(lipo -archs "$DYLIB")" >&2
+            exit 1
+          fi
+          echo "=== otool -L ==="
+          otool -L "$DYLIB"
+          if otool -L "$DYLIB" | grep -E '(/var/jb/|roothide|jbroot)'; then
+            echo "ERROR: Forbidden jailbreak library dependency detected!" >&2
+            exit 1
+          fi
+          # 确保 install_name 规范为 @rpath/DYPure.dylib，便于 Feather 直接注入
+          install_name_tool -id "@rpath/DYPure.dylib" "$DYLIB"
+          ls -lh "$DYLIB"
+
+      - name: Upload standalone arm64 dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DYPure-arm64-${{ steps.meta.outputs.version }}-${{ github.run_number }}
+          path: packages/DYPure.dylib
+          if-no-files-found: error
