@@ -15,6 +15,15 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+@interface AWEIMMessageBaseHeaderView : UIView
+@end
+
+@interface AWEIMReusableCommonCell : UITableViewCell
+@end
+
+@interface AWENormalModeTabBarGeneralButton (DYPureLongPress)
+@end
+
 static NSString *const kDKRecallNotification = @"DYKillerChatRecallNotification";
 
 #pragma mark - 工具函数
