@@ -15,6 +15,9 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
+@interface AWEProfileMentionLabel : UILabel
+@end
+
 static UIViewController *DKTopPresentedVC(void) {
     UIWindow *win = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {

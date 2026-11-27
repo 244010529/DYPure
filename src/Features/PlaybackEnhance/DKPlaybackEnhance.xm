@@ -13,6 +13,12 @@
 #import <objc/runtime.h>
 #import <stdlib.h>
 
+@interface AWEAwemePlayVideoViewController : UIViewController
+@end
+
+@interface AWEDPlayerFeedPlayerViewController : UIViewController
+@end
+
 static NSTimer *gDKTimerClose = nil;
 static NSDate *gDKTimerCloseTarget = nil;
 static BOOL gDKClearScreenActive = NO;
