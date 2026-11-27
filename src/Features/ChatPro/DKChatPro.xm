@@ -8,6 +8,7 @@
 #import "DKKeys.h"
 #import "DKSettings.h"
 #import "DKUtils.h"
+#import "DKRuntimeSafe.h"
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
@@ -58,20 +59,17 @@ static BOOL DKRedPacketContainsFilteredWord(NSString *title) {
     %orig;
     if (!msg) return;
     @try {
-        BOOL fromMe = NO;
-        if ([msg respondsToSelector:NSSelectorFromString(@"isFromMe")]) {
-            fromMe = [[msg valueForKey:@"isFromMe"] boolValue];
-        }
+        BOOL fromMe = DKSafeBoolGetter(msg, "isFromMe", NO);
         // D12: 关键词自动回复
         if (!fromMe && DKPrefBool(DKKeyChatKeywordReplyEnabled)) {
             NSDictionary *rules = DKKeywordReplyMap();
-            NSString *content = [msg valueForKey:@"text"] ?: [msg valueForKey:@"content"];
-            if ([content isKindOfClass:NSString.class] && content.length && rules.count) {
+            NSString *content = DKSafeStringGetter(msg, "text") ?: DKSafeStringGetter(msg, "content");
+            if (content.length && rules.count) {
                 for (NSString *kw in rules) {
                     if ([content rangeOfString:kw options:NSCaseInsensitiveSearch].location != NSNotFound) {
                         NSString *reply = rules[kw];
                         Class sendCls = NSClassFromString(@"AWEIMSendMessageController");
-                        id sender = [sendCls respondsToSelector:@selector(sharedInstance)] ? [sendCls performSelector:@selector(sharedInstance)] : nil;
+                        id sender = [sendCls respondsToSelector:@selector(sharedInstance)] ? ((id (*)(id, SEL))objc_msgSend)(sendCls, @selector(sharedInstance)) : nil;
                         SEL sendSel = NSSelectorFromString(@"sendTextMessageWithContent:");
                         if (sender && [sender respondsToSelector:sendSel]) {
                             ((void (*)(id, SEL, id))objc_msgSend)(sender, sendSel, reply);
@@ -86,7 +84,7 @@ static BOOL DKRedPacketContainsFilteredWord(NSString *title) {
             if (fromMe && !DKPrefBool(DKKeyAutoRedPacketSelf)) return;
             NSString *cname = NSStringFromClass([msg class]);
             if ([cname containsString:@"RedPacket"] || [cname containsString:@"HongBao"]) {
-                NSString *title = [msg valueForKey:@"title"] ?: @"";
+                NSString *title = DKSafeStringGetter(msg, "title") ?: @"";
                 if (DKRedPacketContainsFilteredWord(title)) return;
                 double delay = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyAutoRedPacketDelay] doubleValue];
                 if (delay < 0 || delay > 30) delay = 0;
@@ -163,11 +161,23 @@ static DKMediaFilePickerDelegate *gDKMediaFilePicker = nil;
             @"格式：关键词=回复内容，多条规则用分号 ; 分隔。", @"未配置", @"清空");
     });
     DKSettingsRegister(DKKeyChatSendLinkCardEnabled, ^AWESettingItemModel *{
-        return DKMakeSwitch(DKKeyChatSendLinkCardEnabled, @"启用 #卡片 链接发送", @"聊天输入 #卡片 时使用下方配置构造自定义链接卡片");
+        return DKMakeSwitch(DKKeyChatSendLinkCardEnabled, @"启用 #卡片 链接发送", @"聊天输入 #卡片 时使用下方独立配置构造自定义链接卡片");
     });
-    DKSettingsRegister(DKKeyChatLinkCardConfig, ^AWESettingItemModel *{
-        return DKMakeTextInputWithPrompt(DKKeyChatLinkCardConfig, @"链接卡片配置", @"标题|描述|图标URL|跳转URL", 300,
-            @"用 | 分隔 4 项：主标题|副标题描述|图标链接|点击跳转链接。", @"未配置", @"清空");
+    DKSettingsRegister(DKKeyChatLinkCardTitle, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyChatLinkCardTitle, @"链接卡片标题", @"例如：点击查看详情", 80,
+            @"设置自定义链接卡片的主标题。", @"未设置", @"清空");
+    });
+    DKSettingsRegister(DKKeyChatLinkCardDesc, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyChatLinkCardDesc, @"链接卡片描述", @"例如：精彩内容推荐", 120,
+            @"设置自定义链接卡片的副标题描述。", @"未设置", @"清空");
+    });
+    DKSettingsRegister(DKKeyChatLinkCardIconURL, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyChatLinkCardIconURL, @"链接卡片图标 URL", @"https://...", 256,
+            @"设置卡片缩略图图标链接。", @"未设置", @"清空");
+    });
+    DKSettingsRegister(DKKeyChatLinkCardJumpURL, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyChatLinkCardJumpURL, @"链接卡片跳转 URL", @"https://...", 256,
+            @"设置点击卡片后打开的目标链接。", @"未设置", @"清空");
     });
     DKSettingsRegister(DKKeySaveCommentAudio, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeySaveCommentAudio, @"保存评论区语音", @"长按评论区语音消息可导出或导入本地语音包");

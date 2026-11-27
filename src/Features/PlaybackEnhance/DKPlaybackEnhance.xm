@@ -30,7 +30,10 @@ static CGFloat gDKSpeedGestureCurrent = 2.0;
 static CGFloat gDKSpeedGestureStartY = 0.0;
 static CGFloat gDKSpeedGestureLastX = 0.0;
 static CGFloat gDKSpeedGestureLastY = 0.0;
-static BOOL gDKSpeedSlideLocked = NO;
+static BOOL gDKSpeedIsLocked = NO;
+static BOOL gDKSpeedWasLockedAtBegan = NO;
+static BOOL gDKSpeedChangedInThisGesture = NO;
+static BOOL gDKSpeedInLockZoneAtEnd = NO;
 static BOOL gDKSpeedAdjustedInGesture = NO;
 static BOOL gDKIsApplyingCustomSpeed = NO;
 static __weak id gDKActiveSpeedController = nil;
@@ -55,13 +58,16 @@ static void DKApplyCustomSpeedNow(id controller, double speed) {
 }
 
 static double DKInterceptPlaybackSpeed(double incomingSpeed) {
-    if (gDKIsApplyingCustomSpeed || !DKPrefBool(DKKeyLongPressSpeedGesture) || !gDKSpeedAdjustedInGesture || gDKSpeedGestureCurrent < 0.5) {
+    if (gDKIsApplyingCustomSpeed || !DKPrefBool(DKKeyLongPressSpeedGesture)) {
         return incomingSpeed;
     }
-    // 非长按手势中恢复 1.0x，说明用户主动退出了倍速锁定
+    // 非长按手势中恢复 1.0x，无论是否左右调过档位，都同步清除锁定态，避免下次下拉状态错乱
     if (!gDKSpeedGestureActive && fabs(incomingSpeed - 1.0) < 0.02) {
+        gDKSpeedIsLocked = NO;
         gDKSpeedAdjustedInGesture = NO;
-        gDKSpeedSlideLocked = NO;
+        return incomingSpeed;
+    }
+    if (!gDKSpeedAdjustedInGesture || gDKSpeedGestureCurrent < 0.5) {
         return incomingSpeed;
     }
     // 抖音原生在下滑锁定瞬间会硬编码写回 2.0x，这里强制改写为用户调好的倍速
@@ -164,26 +170,32 @@ static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
     UIGestureRecognizer *g = (UIGestureRecognizer *)gesture;
     CGPoint loc = [g locationInView:g.view];
     gDKActiveSpeedController = controller;
+
     if (g.state == UIGestureRecognizerStateBegan) {
         gDKSpeedGestureStartY = loc.y;
         gDKSpeedGestureLastX = loc.x;
         gDKSpeedGestureLastY = loc.y;
-        gDKSpeedSlideLocked = NO;
         gDKSpeedGestureActive = YES;
-        gDKSpeedAdjustedInGesture = NO;
-        gDKSpeedGestureCurrent = (CGFloat)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
+        gDKSpeedWasLockedAtBegan = gDKSpeedIsLocked;
+        gDKSpeedChangedInThisGesture = NO;
+        gDKSpeedInLockZoneAtEnd = NO;
+        if (!gDKSpeedIsLocked) {
+            gDKSpeedAdjustedInGesture = NO;
+            gDKSpeedGestureCurrent = (CGFloat)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
+        }
     } else if (g.state == UIGestureRecognizerStateChanged && gDKSpeedGestureActive) {
-        // 一旦明显向下拖动进入“下拉锁定”区域（>= 24pt），立即冻结档位，防止下拉途中手偏导致误改倍速
-        CGFloat totalDownY = loc.y - gDKSpeedGestureStartY;
-        if (totalDownY >= 24.0) {
-            gDKSpeedSlideLocked = YES;
+        // 实时判定当前是否在下拉锁定区（>= 36pt）：在锁定区内暂停左右调档，抬回上方立即恢复左右调档
+        BOOL inLockZone = (loc.y - gDKSpeedGestureStartY >= 36.0);
+        gDKSpeedInLockZoneAtEnd = inLockZone;
+        if (inLockZone) {
+            gDKSpeedGestureLastX = loc.x;
+            gDKSpeedGestureLastY = loc.y;
             return;
         }
-        if (gDKSpeedSlideLocked) return;
 
         CGFloat deltaX = loc.x - gDKSpeedGestureLastX;
         CGFloat deltaY = loc.y - gDKSpeedGestureLastY;
-        // 必须水平位移 >= 16pt 且明显偏水平（|dx| > |dy| * 1.5）才调节档位
+        // 水平位移 >= 16pt 且明显偏水平（|dx| > |dy| * 1.5）时调节 0.25x 档位
         if (fabs(deltaX) >= 16.0 && fabs(deltaX) > fabs(deltaY) * 1.5) {
             CGFloat nextSpeed = gDKSpeedGestureCurrent + ((deltaX > 0) ? 0.25 : -0.25);
             nextSpeed = MAX(0.5, MIN(3.0, nextSpeed));
@@ -192,6 +204,7 @@ static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
                 gDKSpeedGestureLastX = loc.x;
                 gDKSpeedGestureLastY = loc.y;
                 gDKSpeedAdjustedInGesture = YES;
+                gDKSpeedChangedInThisGesture = YES;
                 DKApplyCustomSpeedNow(controller, (double)nextSpeed);
                 DKSyncFastSpeedTipLabels(nextSpeed);
                 UIImpactFeedbackGenerator *fb = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
@@ -200,26 +213,48 @@ static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
         }
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
         gDKSpeedGestureActive = NO;
-        if (gDKSpeedAdjustedInGesture) {
-            double lockedSpeed = (double)gDKSpeedGestureCurrent;
-            BOOL wasSlideLocked = gDKSpeedSlideLocked;
-            DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
-            if (wasSlideLocked) {
-                __weak id weakCtrl = controller;
+        __weak id weakCtrl = controller;
+        if (gDKSpeedWasLockedAtBegan && gDKSpeedInLockZoneAtEnd && !gDKSpeedChangedInThisGesture) {
+            // 第二次下拉（未重新调档）→ 解除固定倍速，恢复 1.0x 正常播放
+            gDKSpeedIsLocked = NO;
+            gDKSpeedAdjustedInGesture = NO;
+            DKApplyCustomSpeedNow(weakCtrl, 1.0);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (!gDKSpeedIsLocked && !gDKSpeedGestureActive) {
+                    DKApplyCustomSpeedNow(weakCtrl ?: gDKActiveSpeedController, 1.0);
+                }
+            });
+            UIImpactFeedbackGenerator *fb = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+            [fb impactOccurred];
+        } else if (gDKSpeedInLockZoneAtEnd) {
+            // 第一次下拉（或已锁定下调新档位后再下拉）→ 固定当前倍速
+            gDKSpeedIsLocked = YES;
+            if (gDKSpeedAdjustedInGesture) {
+                double lockedSpeed = (double)gDKSpeedGestureCurrent;
+                DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
                 DKApplyCustomSpeedNow(weakCtrl, lockedSpeed);
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.06 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (gDKSpeedAdjustedInGesture) {
+                    if (gDKSpeedIsLocked && gDKSpeedAdjustedInGesture) {
                         DKApplyCustomSpeedNow(weakCtrl ?: gDKActiveSpeedController, lockedSpeed);
                         DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
                     }
                 });
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (gDKSpeedAdjustedInGesture) {
+                    if (gDKSpeedIsLocked && gDKSpeedAdjustedInGesture) {
                         DKApplyCustomSpeedNow(weakCtrl ?: gDKActiveSpeedController, lockedSpeed);
                         DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
                     }
                 });
             }
+        } else if (!gDKSpeedWasLockedAtBegan) {
+            // 未下拉锁定，松手恢复正常
+            gDKSpeedIsLocked = NO;
+            gDKSpeedAdjustedInGesture = NO;
+        } else if (gDKSpeedChangedInThisGesture) {
+            // 原本处于锁定态且上方调了新档位直接松手：保持锁定在新档位
+            double lockedSpeed = (double)gDKSpeedGestureCurrent;
+            DKApplyCustomSpeedNow(weakCtrl, lockedSpeed);
+            DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
         }
     }
 }
@@ -451,7 +486,7 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
     %orig;
     gDKActivePlayerVC = self;
     gDKSpeedAdjustedInGesture = NO;
-    gDKSpeedSlideLocked = NO;
+    gDKSpeedIsLocked = NO;
     float target = DKPrefBool(DKKeyFloatSpeedButton) && !DKPrefBool(DKKeyFloatSpeedAutoRestore)
         ? gDKCurrentFloatSpeed
         : DKParseFloatSetting(DKKeyDefaultPlaybackSpeed, 1.0f);
@@ -472,7 +507,7 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
     %orig;
     gDKActivePlayerVC = self;
     gDKSpeedAdjustedInGesture = NO;
-    gDKSpeedSlideLocked = NO;
+    gDKSpeedIsLocked = NO;
     float target = DKPrefBool(DKKeyFloatSpeedButton) && !DKPrefBool(DKKeyFloatSpeedAutoRestore)
         ? gDKCurrentFloatSpeed
         : DKParseFloatSetting(DKKeyDefaultPlaybackSpeed, 1.0f);

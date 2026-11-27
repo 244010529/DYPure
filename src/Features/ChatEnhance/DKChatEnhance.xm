@@ -10,6 +10,7 @@
 #import "DKKeys.h"
 #import "DKSettings.h"
 #import "DKUtils.h"
+#import "DKRuntimeSafe.h"
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/message.h>
@@ -150,20 +151,6 @@ static NSString *DKThemeJSONSandboxPath(void) {
 - (void)markMessageWatchOnceAlreadyConsume:(id)msg messageArray:(id)arr complete:(id)comp {
     if (DKPrefBool(DKKeyChatPreventWatchOnceDestroy)) return;
     %orig;
-}
-%end
-
-%hook AWEIMWatchOnceImageMessage
-- (NSInteger)watchOnceMediaLoopTimes {
-    if (DKPrefBool(DKKeyChatPreventWatchOnceDestroy)) return 9999;
-    return %orig;
-}
-%end
-
-%hook AWEIMWatchOnceVideoMessage
-- (NSInteger)watchOnceMediaLoopTimes {
-    if (DKPrefBool(DKKeyChatPreventWatchOnceDestroy)) return 9999;
-    return %orig;
 }
 %end
 
@@ -316,51 +303,42 @@ static char kDKTimeLabelKey;
 }
 %end
 
-#pragma mark - 6. 骰子猜拳 / 交换消息作弊 / 自定义气泡主题
+#pragma mark - 6. 骰子猜拳 / 交换消息作弊 / 自定义气泡主题（Runtime 返回类型安全 Hook）
 
-%hook AWEIMExchangeImageMessage
-- (BOOL)unlocked {
-    if (DKPrefBool(DKKeyChatExchangeCheat)) return YES;
-    return %orig;
-}
-%end
-
-%hook AWEIMExchangeVideoMessage
-- (BOOL)unlocked {
-    if (DKPrefBool(DKKeyChatExchangeCheat)) return YES;
-    return %orig;
-}
-%end
-
-%hook AWEIMExchangeAnswerMessage
-- (BOOL)unlocked {
-    if (DKPrefBool(DKKeyChatExchangeCheat)) return YES;
-    return %orig;
-}
-%end
-
-%hook AWEIMChatThemeBubbleModel
-- (NSString *)gradientColorStart {
-    if (DKPrefBool(DKKeyChatCustomBubbleTheme)) {
-        NSData *d = [NSData dataWithContentsOfFile:DKThemeJSONSandboxPath()];
-        NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-        if ([j isKindOfClass:NSDictionary.class] && [j[@"gradientColorStart"] isKindOfClass:NSString.class]) {
-            return j[@"gradientColorStart"];
-        }
+static NSString *DKCustomBubbleThemeField(NSString *fieldKey) {
+    if (!DKPrefBool(DKKeyChatCustomBubbleTheme)) return nil;
+    NSData *d = [NSData dataWithContentsOfFile:DKThemeJSONSandboxPath()];
+    NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    if ([j isKindOfClass:NSDictionary.class] && [j[fieldKey] isKindOfClass:NSString.class]) {
+        return j[fieldKey];
     }
-    return %orig;
+    return nil;
 }
-- (NSString *)gradientColorEnd {
-    if (DKPrefBool(DKKeyChatCustomBubbleTheme)) {
-        NSData *d = [NSData dataWithContentsOfFile:DKThemeJSONSandboxPath()];
-        NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-        if ([j isKindOfClass:NSDictionary.class] && [j[@"gradientColorEnd"] isKindOfClass:NSString.class]) {
-            return j[@"gradientColorEnd"];
-        }
+
+static void DKInstallChatEnhanceRuntimeHooks(void) {
+    NSNumber *(^watchOnceBlock)(id) = ^NSNumber *(__unused id obj) {
+        return DKPrefBool(DKKeyChatPreventWatchOnceDestroy) ? @9999 : nil;
+    };
+    DKHookSafeNumberGetter(NSClassFromString(@"AWEIMWatchOnceImageMessage"), "watchOnceMediaLoopTimes", watchOnceBlock);
+    DKHookSafeNumberGetter(NSClassFromString(@"AWEIMWatchOnceVideoMessage"), "watchOnceMediaLoopTimes", watchOnceBlock);
+
+    NSNumber *(^exchangeBlock)(id) = ^NSNumber *(__unused id obj) {
+        return DKPrefBool(DKKeyChatExchangeCheat) ? @YES : nil;
+    };
+    DKHookSafeBoolGetter(NSClassFromString(@"AWEIMExchangeImageMessage"), "unlocked", exchangeBlock);
+    DKHookSafeBoolGetter(NSClassFromString(@"AWEIMExchangeVideoMessage"), "unlocked", exchangeBlock);
+    DKHookSafeBoolGetter(NSClassFromString(@"AWEIMExchangeAnswerMessage"), "unlocked", exchangeBlock);
+
+    Class bubbleCls = NSClassFromString(@"AWEIMChatThemeBubbleModel");
+    if (bubbleCls) {
+        DKHookSafeStringGetter(bubbleCls, "gradientColorStart", ^NSString *(__unused id obj) {
+            return DKCustomBubbleThemeField(@"gradientColorStart");
+        });
+        DKHookSafeStringGetter(bubbleCls, "gradientColorEnd", ^NSString *(__unused id obj) {
+            return DKCustomBubbleThemeField(@"gradientColorEnd");
+        });
     }
-    return %orig;
 }
-%end
 
 #pragma mark - 7. 底栏长按“消息”已读 & 长按“我”切换账号（使用 didMoveToWindow 避免与 DYKiller layoutSubviews 冲突）
 
@@ -434,14 +412,25 @@ static char kDKTabLongPressKey;
 
 static DKThemePickerDelegate *gDKThemePickerDelegate = nil;
 
+static NSString *const kDKLegacyAutoMessageConfigKey = @"DYKillerChatAutoMessageConfig";
+
 static void DKRunAutoMessageIfNeeded(void) {
     if (!DKPrefBool(DKKeyChatAutoMessageEnabled)) return;
-    NSString *cfg = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyChatAutoMessageConfig];
-    if (!cfg.length) return;
-    NSArray<NSString *> *parts = [cfg componentsSeparatedByString:@"|"];
-    if (parts.count < 2) return;
-    NSString *cid = [parts[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSString *text = [parts[1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *cid = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyChatAutoMessageConvID]
+                     stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *text = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyChatAutoMessageText]
+                      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    // 兼容旧版「会话ID|发送内容」拼接配置
+    if (!cid.length || !text.length) {
+        NSString *cfg = [NSUserDefaults.standardUserDefaults stringForKey:kDKLegacyAutoMessageConfigKey];
+        if (cfg.length) {
+            NSArray<NSString *> *parts = [cfg componentsSeparatedByString:@"|"];
+            if (parts.count >= 2) {
+                if (!cid.length) cid = [parts[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                if (!text.length) text = [parts[1] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            }
+        }
+    }
     if (!cid.length || !text.length) return;
 
     NSDateFormatter *df = [NSDateFormatter new];
@@ -471,6 +460,8 @@ static void DKRunAutoMessageIfNeeded(void) {
 }
 
 %ctor {
+    DKInstallChatEnhanceRuntimeHooks();
+
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -526,11 +517,15 @@ static void DKRunAutoMessageIfNeeded(void) {
         return DKMakeSwitch(DKKeyChatExchangeCheat, @"启用好友交换作弊", @"无需发送交换即可直接解锁查看对方的交换图片/视频");
     });
     DKSettingsRegister(DKKeyChatAutoMessageEnabled, ^AWESettingItemModel *{
-        return DKMakeSwitch(DKKeyChatAutoMessageEnabled, @"启用自动消息（续火花）", @"每天首次启动抖音时自动向配置会话发送消息");
+        return DKMakeSwitch(DKKeyChatAutoMessageEnabled, @"启用自动消息（续火花）", @"每天首次启动抖音时自动向指定会话发送续火花消息");
     });
-    DKSettingsRegister(DKKeyChatAutoMessageConfig, ^AWESettingItemModel *{
-        return DKMakeTextInputWithPrompt(DKKeyChatAutoMessageConfig, @"自动消息任务配置", @"会话ID|发送内容", 200,
-            @"格式：会话ID|发送内容（例如 0:1:123456:789012|续火花）。", @"未配置", @"清空");
+    DKSettingsRegister(DKKeyChatAutoMessageConvID, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyChatAutoMessageConvID, @"自动消息会话 ID", @"例如 0:1:123456:789012", 100,
+            @"填写需要每日自动发送消息的目标会话 ID。", @"未配置", @"清空");
+    });
+    DKSettingsRegister(DKKeyChatAutoMessageText, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyChatAutoMessageText, @"自动消息发送内容", @"例如：续火花", 120,
+            @"填写每日自动发送的消息文字内容。", @"未配置", @"清空");
     });
     DKSettingsRegister(DKKeyChatCustomBubbleTheme, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeyChatCustomBubbleTheme, @"启用自定义气泡主题", @"使用导入的 JSON 主题覆盖聊天渐变气泡颜色");

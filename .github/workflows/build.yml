@@ -9,8 +9,10 @@ on:
       - 'v*'
     paths:
       - 'src/**'
+      - 'scripts/**'
       - 'Makefile'
       - 'control'
+      - 'CHANGELOG.md'
       - 'DYPure.plist'
       - '.github/**'
   workflow_dispatch:
@@ -29,6 +31,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Static verification gate
+        run: python3 scripts/verify.py
 
       - name: Resolve version
         id: meta
@@ -89,22 +94,43 @@ jobs:
           path: packages/DYPure.dylib
           if-no-files-found: error
 
+      - name: Generate Release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          sha = os.environ.get("DYLIB_SHA256", "")
+          cl_path = Path("CHANGELOG.md")
+          section = ""
+          if cl_path.exists():
+              txt = cl_path.read_text(encoding="utf-8")
+              m = re.search(rf"(?ms)^##\s+{re.escape(tag)}\s*\n(.*?)(?=^##\s+|\Z)", txt)
+              if m:
+                  section = m.group(1).strip()
+          if not section:
+              section = "- 常规维护与稳定性优化。"
+
+          body = (
+              f"## DYPure {tag}（非越狱纯 arm64 单文件版）\n\n"
+              "- **适用环境**：非越狱 iOS 设备（Feather + 个人 P12 证书自签）｜抖音 41.2.0\n"
+              "- **产物文件**：直接下载下方 `DYPure.dylib` 拖入 Feather Tweaks 注入即可（无需外部 `.bundle`）\n"
+              f"- **SHA-256**：`{sha}`\n\n"
+              "### 本版更新内容\n"
+              f"{section}\n"
+          )
+          Path("release_notes.md").write_text(body, encoding="utf-8")
+          PY
+        env:
+          DYLIB_SHA256: ${{ steps.verify.outputs.sha256 }}
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: DYPure ${{ github.ref_name }}
-          body: |
-            ## DYPure ${{ github.ref_name }}（非越狱纯 arm64 单文件版）
-
-            - **适用环境**：非越狱 iOS 设备（Feather + 个人 P12 证书自签）｜抖音 41.2.0
-            - **产物文件**：直接下载下方 `DYPure.dylib` 拖入 Feather Tweaks 注入即可（无需外部 `.bundle`）
-            - **SHA-256**：`${{ steps.verify.outputs.sha256 }}`
-
-            ### 本版主要亮点
-            - 完整融合 DYKiller 液态玻璃/极致精简底座 + DYYY 播放增强/防检测 + Yuki IM 聊天增强与激励广告跳过 + DouyinHelper 扩展功能
-            - 支持「版本过低 / 非官方渠道下载」UI 层兜底防弹窗保护（默认开启）
-            - 支持顶栏/底栏透明度（0% 透明仍可点击）、长按左右边缘上下滑动调节倍速（0.5x~3.0x 带震动反馈）
-            - 新增直播间实时开播时长、拉流地址提取、隐藏状态栏、密友隐藏、本地趣味伪装、自动抢红包等实用功能
+          body_path: release_notes.md
           files: |
             packages/DYPure.dylib

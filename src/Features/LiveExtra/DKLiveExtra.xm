@@ -8,6 +8,7 @@
 #import "DKKeys.h"
 #import "DKSettings.h"
 #import "DKUtils.h"
+#import "DKRuntimeSafe.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -16,9 +17,6 @@
 @end
 
 @interface HTSLiveRoom : NSObject
-@end
-
-@interface IESLiveFansclubBadgeModel : NSObject
 @end
 
 @interface HTSLiveCommentFragment : NSObject
@@ -49,29 +47,29 @@ static void DKStopLiveTimers(void) {
 static void DKExtractRoomInfo(id room) {
     if (!room) return;
     @try {
-        id rid = [room valueForKey:@"roomID"];
-        if (rid) gDKLastLiveRoomID = [NSString stringWithFormat:@"%@", rid];
-        id title = [room valueForKey:@"title"];
-        if ([title isKindOfClass:NSString.class]) gDKLastLiveTitle = title;
-        id owner = [room valueForKey:@"owner"];
-        id nick = owner ? [owner valueForKey:@"nickname"] : nil;
-        if ([nick isKindOfClass:NSString.class]) gDKLastLiveAnchor = nick;
-        id createTime = [room valueForKey:@"createTime"];
+        NSString *rid = DKSafeStringGetter(room, "roomID");
+        if (rid.length) gDKLastLiveRoomID = [rid copy];
+        NSString *title = DKSafeStringGetter(room, "title");
+        if (title.length) gDKLastLiveTitle = [title copy];
+        id owner = DKSafeObjGetter(room, "owner");
+        NSString *nick = DKSafeStringGetter(owner, "nickname");
+        if (nick.length) gDKLastLiveAnchor = [nick copy];
+        id createTime = [room respondsToSelector:NSSelectorFromString(@"createTime")] ? [room valueForKey:@"createTime"] : nil;
         double ts = [createTime respondsToSelector:@selector(doubleValue)] ? [createTime doubleValue] : 0;
         if (ts > 1000000000.0) gDKLiveStartTS = ts;
-        id streamURL = [room valueForKey:@"streamURL"];
+        id streamURL = DKSafeObjGetter(room, "streamURL");
         if (streamURL) {
             NSMutableDictionary *map = [NSMutableDictionary dictionary];
-            id flv = [streamURL valueForKey:@"flvPullURL"];
+            id flv = DKSafeObjGetter(streamURL, "flvPullURL");
             if ([flv isKindOfClass:NSDictionary.class]) [map addEntriesFromDictionary:flv];
-            id hls = [streamURL valueForKey:@"hlsPullURLMap"];
+            id hls = DKSafeObjGetter(streamURL, "hlsPullURLMap");
             if ([hls isKindOfClass:NSDictionary.class]) {
                 for (NSString *k in hls) {
                     if (!map[k]) map[k] = hls[k];
                 }
             }
-            id rtmp = [streamURL valueForKey:@"rtmpPullURL"];
-            if ([rtmp isKindOfClass:NSString.class] && [rtmp length]) map[@"default"] = rtmp;
+            NSString *rtmp = DKSafeStringGetter(streamURL, "rtmpPullURL");
+            if (rtmp.length) map[@"default"] = rtmp;
             if (map.count) gDKLastLiveStreamMap = [map copy];
         }
     } @catch (__unused NSException *e) {}
@@ -235,10 +233,8 @@ static void DKAttachLiveOverlays(IESLiveAudienceViewController *vc) {
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     gDKLiveAudienceVC = self;
-    @try {
-        id room = [self valueForKey:@"roomModel"] ?: [self valueForKey:@"room"];
-        if (room) DKExtractRoomInfo(room);
-    } @catch (__unused NSException *e) {}
+    id room = DKSafeObjGetter(self, "roomModel") ?: DKSafeObjGetter(self, "room");
+    if (room) DKExtractRoomInfo(room);
     DKAttachLiveOverlays(self);
 }
 
@@ -257,17 +253,16 @@ static void DKAttachLiveOverlays(IESLiveAudienceViewController *vc) {
 }
 %end
 
-%hook IESLiveFansclubBadgeModel
-- (long long)level {
-    if (DKPrefBool(DKKeyLiveFakeFansClub)) {
-        NSInteger lv = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyLiveFakeFansLevel] integerValue];
-        return lv > 0 ? lv : 12;
-    }
-    return %orig;
-}
-%end
-
 %ctor {
+    // 使用 Runtime 返回类型安全 Hook 替换静态 %hook，兼容 NSNumber* 与整数返回类型
+    DKHookSafeNumberGetter(NSClassFromString(@"IESLiveFansclubBadgeModel"), "level", ^NSNumber *(__unused id obj) {
+        if (DKPrefBool(DKKeyLiveFakeFansClub)) {
+            NSInteger lv = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyLiveFakeFansLevel] integerValue];
+            return @(lv > 0 ? lv : 12);
+        }
+        return nil;
+    });
+
     DKSettingsRegister(DKKeyLiveStreamExtract, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeyLiveStreamExtract, @"直播拉流地址提取", @"在直播间右侧显示「工具」按钮，一键查看/复制原画直播流与房间 ID");
     });

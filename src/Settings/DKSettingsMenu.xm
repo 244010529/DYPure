@@ -9,6 +9,7 @@
 #import "DKKeys.h"
 #import "DKSearchOverlay.h"
 #import "DKSearchReveal.h"
+#import "DKPrivacyLock.h"
 #import <objc/runtime.h>
 
 static char kDKViewModelKey;   // 手动创建的设置页把 viewModel 挂在这，有值即 DYKiller 页面
@@ -318,14 +319,23 @@ static AWESettingBaseViewController *DKMakeMainPage(void) {
 
 static void DKShowSettings(UIViewController *rootVC) {
     if (!rootVC) return;
-    DKPushPage(rootVC, DKMakeMainPage());
+    __weak UIViewController *weakRoot = rootVC;
+    DKPrivacyLockVerifyForSettings(rootVC, ^{
+        UIViewController *strongRoot = weakRoot;
+        if (strongRoot) DKPushPage(strongRoot, DKMakeMainPage());
+    });
 }
 
 void DKSettingsOpenMain(UIViewController *presenter) {
     if (!presenter.navigationController) return;
-    AWESettingBaseViewController *page = DKMakeMainPage();
-    page.hidesBottomBarWhenPushed = YES;
-    DKPushPage(presenter, page);
+    __weak UIViewController *weakPresenter = presenter;
+    DKPrivacyLockVerifyForSettings(presenter, ^{
+        UIViewController *strongPresenter = weakPresenter;
+        if (!strongPresenter.navigationController) return;
+        AWESettingBaseViewController *page = DKMakeMainPage();
+        page.hidesBottomBarWhenPushed = YES;
+        DKPushPage(strongPresenter, page);
+    });
 }
 
 void DKSettingsPushSections(UIViewController *presenter, NSString *title, NSArray<AWESettingSectionModel *> *sections) {

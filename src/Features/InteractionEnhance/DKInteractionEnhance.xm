@@ -12,6 +12,7 @@
 #import "DKMediaResolver.h"
 #import "DKMediaSaveTask.h"
 #import "DKMediaSelect.h"
+#import "DKRuntimeSafe.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -170,20 +171,6 @@ static char kDKTwoFingerGesKey;
 }
 %end
 
-%hook AWEIMPhotoPickerFunctionModel
-- (BOOL)isSelected {
-    if (DKPrefBool(DKKeyAutoOriginalPhoto)) return YES;
-    return %orig;
-}
-%end
-
-%hook AWEUserTabListModel
-- (NSInteger)profileLandingTab {
-    if (DKPrefBool(DKKeyProfileDefaultWorks)) return 0;
-    return %orig;
-}
-%end
-
 %hook AWEProfileMentionLabel
 - (void)handleLongPress:(UILongPressGestureRecognizer *)ges {
     if (DKPrefBool(DKKeyLongPressCopyBio) && ges.state == UIGestureRecognizerStateBegan) {
@@ -200,6 +187,13 @@ static char kDKTwoFingerGesKey;
 %end
 
 %ctor {
+    DKHookSafeBoolGetter(NSClassFromString(@"AWEIMPhotoPickerFunctionModel"), "isSelected", ^NSNumber *(__unused id obj) {
+        return DKPrefBool(DKKeyAutoOriginalPhoto) ? @YES : nil;
+    });
+    DKHookSafeNumberGetter(NSClassFromString(@"AWEUserTabListModel"), "profileLandingTab", ^NSNumber *(__unused id obj) {
+        return DKPrefBool(DKKeyProfileDefaultWorks) ? @0 : nil;
+    });
+
     [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification
         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         if ([note.object isKindOfClass:UIWindow.class]) {

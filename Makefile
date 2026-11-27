@@ -23,7 +23,7 @@ TWEAK_NAME = DYPure
 DYPure_FILES = $(shell find src -type f \( -name '*.m' -o -name '*.mm' -o -name '*.x' -o -name '*.xm' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' \) | sort)
 DYPure_INCLUDE_DIRS = $(shell find src -type d | sort)
 DYPure_CFLAGS = -fobjc-arc -w $(addprefix -I,$(DYPure_INCLUDE_DIRS)) -DDK_VERSION=@\"$(DK_VERSION)\"
-DYPure_FRAMEWORKS = UIKit Foundation QuartzCore CoreGraphics Photos PhotosUI ImageIO UniformTypeIdentifiers AudioToolbox AVFAudio AVFoundation CoreMedia MediaToolbox Accelerate
+DYPure_FRAMEWORKS = UIKit Foundation QuartzCore CoreGraphics Photos PhotosUI ImageIO UniformTypeIdentifiers AudioToolbox AVFAudio AVFoundation CoreMedia MediaToolbox Accelerate LocalAuthentication
 DYPure_LDFLAGS += -lz -Wl,-install_name,@rpath/DYPure.dylib
 DYPure_LOGOS_DEFAULT_GENERATOR = internal
 

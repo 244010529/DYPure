@@ -571,7 +571,6 @@ static NSString *const DKKeyChatHideNativeTimeLabel     = @"DYKillerChatHideNati
 static NSString *const DKKeyChatGameCheat               = @"DYKillerChatGameCheat";
 static NSString *const DKKeyChatExchangeCheat           = @"DYKillerChatExchangeCheat";
 static NSString *const DKKeyChatAutoMessageEnabled      = @"DYKillerChatAutoMessageEnabled";
-static NSString *const DKKeyChatAutoMessageConfig       = @"DYKillerChatAutoMessageConfig";
 static NSString *const DKKeyChatCustomBubbleTheme       = @"DYKillerChatCustomBubbleTheme";
 static NSString *const DKKeyChatImportBubbleTheme       = @"DYKillerChatImportBubbleTheme";
 static NSString *const DKKeyTabBarLongPressMarkRead     = @"DYKillerTabBarLongPressMarkRead";
@@ -599,7 +598,8 @@ static NSString *const DKKeySecretFriendsEnabled      = @"DYKillerSecretFriendsE
 static NSString *const DKKeySecretFriendsList         = @"DYKillerSecretFriendsList";
 static NSString *const DKKeySecretFriendsPasscode     = @"DYKillerSecretFriendsPasscode";
 static NSString *const DKKeyTopChannelCustomTitles    = @"DYKillerTopChannelCustomTitles";
-static NSString *const DKKeyNearbyCityMapping         = @"DYKillerNearbyCityMapping";
+static NSString *const DKKeyNearbyCityOrigName        = @"DYKillerNearbyCityOrigName";
+static NSString *const DKKeyNearbyCityNewName         = @"DYKillerNearbyCityNewName";
 static NSString *const DKKeyForceDarkKeyboard         = @"DYKillerForceDarkKeyboard";
 static NSString *const DKKeyCustomInputPlaceholder    = @"DYKillerCustomInputPlaceholder";
 static NSString *const DKKeyLongPressAuthorInfo       = @"DYKillerLongPressAuthorInfo";
@@ -618,7 +618,10 @@ static NSString *const DKKeySpoofMCNEnabled           = @"DYKillerSpoofMCNEnable
 static NSString *const DKKeySpoofMCNName              = @"DYKillerSpoofMCNName";
 static NSString *const DKKeySpoofRealNameTag          = @"DYKillerSpoofRealNameTag";
 static NSString *const DKKeySpoofAwemeEnabled         = @"DYKillerSpoofAwemeEnabled";
-static NSString *const DKKeySpoofAwemeConfig          = @"DYKillerSpoofAwemeConfig";
+static NSString *const DKKeySpoofAwemeLikes           = @"DYKillerSpoofAwemeLikes";
+static NSString *const DKKeySpoofAwemeComments        = @"DYKillerSpoofAwemeComments";
+static NSString *const DKKeySpoofAwemeShares          = @"DYKillerSpoofAwemeShares";
+static NSString *const DKKeySpoofAwemeCollects        = @"DYKillerSpoofAwemeCollects";
 static NSString *const DKKeySpoofStreakEnabled        = @"DYKillerSpoofStreakEnabled";
 static NSString *const DKKeySpoofStreakDays           = @"DYKillerSpoofStreakDays";
 static NSString *const DKKeySpoofLocationEnabled      = @"DYKillerSpoofLocationEnabled";
@@ -630,7 +633,10 @@ static NSString *const DKKeySpoofLocationSubTitle     = @"DYKillerSpoofLocationS
 static NSString *const DKKeyChatKeywordReplyEnabled   = @"DYKillerChatKeywordReplyEnabled";
 static NSString *const DKKeyChatKeywordReplyRules     = @"DYKillerChatKeywordReplyRules";
 static NSString *const DKKeyChatSendLinkCardEnabled   = @"DYKillerChatSendLinkCardEnabled";
-static NSString *const DKKeyChatLinkCardConfig        = @"DYKillerChatLinkCardConfig";
+static NSString *const DKKeyChatLinkCardTitle         = @"DYKillerChatLinkCardTitle";
+static NSString *const DKKeyChatLinkCardDesc          = @"DYKillerChatLinkCardDesc";
+static NSString *const DKKeyChatLinkCardIconURL       = @"DYKillerChatLinkCardIconURL";
+static NSString *const DKKeyChatLinkCardJumpURL       = @"DYKillerChatLinkCardJumpURL";
 static NSString *const DKKeySaveCommentAudio          = @"DYKillerSaveCommentAudio";
 static NSString *const DKKeyLocalVoicePackManage      = @"DYKillerLocalVoicePackManage";
 static NSString *const DKKeyReplaceDraftVideo         = @"DYKillerReplaceDraftVideo";
@@ -639,5 +645,12 @@ static NSString *const DKKeyAutoRedPacketDelay        = @"DYKillerAutoRedPacketD
 static NSString *const DKKeyAutoRedPacketFilter       = @"DYKillerAutoRedPacketFilter";
 static NSString *const DKKeyAutoRedPacketReply        = @"DYKillerAutoRedPacketReply";
 static NSString *const DKKeyAutoRedPacketSelf         = @"DYKillerAutoRedPacketSelf";
+
+#pragma mark - 功能组：自动消息分框与隐私锁（v1.2.0）
+
+static NSString *const DKKeyChatAutoMessageConvID     = @"DYKillerChatAutoMessageConvID";
+static NSString *const DKKeyChatAutoMessageText       = @"DYKillerChatAutoMessageText";
+static NSString *const DKKeyPrivacyLockSettings       = @"DYKillerPrivacyLockSettings";
+static NSString *const DKKeyPrivacyLockPasscode       = @"DYKillerPrivacyLockPasscode";
 
 #endif /* DKKeys_h */

@@ -8,13 +8,13 @@
 #import "DKKeys.h"
 #import "DKSettings.h"
 #import "DKUtils.h"
+#import "DKRuntimeSafe.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
+#import <stdlib.h>
 
 @interface AWEProfileVisitReportManager : NSObject
-@end
-
-@interface AWEHPTopTabItemModel : NSObject
 @end
 
 #pragma mark - D5c 作者详细信息弹窗 & D5d 复制分享链接（供 DKFeedLongPressSave 统一挂载）
@@ -100,21 +100,52 @@ static NSDictionary<NSString *, NSString *> *DKParseTitleMap(NSString *raw) {
 }
 %end
 
-#pragma mark - D4 顶栏自定义标题 & 同城地区映射
+#pragma mark - D4 顶栏自定义标题 & 同城地区映射（Runtime 安全 Hook）
 
-%hook AWEHPTopTabItemModel
-- (NSString *)title {
-    NSString *orig = %orig;
-    if (!orig.length) return orig;
+static NSString *const kDKLegacyNearbyCityMappingKey = @"DYKillerNearbyCityMapping";
+
+static NSString *DKMapTopTabTitle(NSString *orig) {
+    if (![orig isKindOfClass:NSString.class] || !orig.length) return nil;
     NSString *customRaw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyTopChannelCustomTitles];
     NSDictionary *map = DKParseTitleMap(customRaw);
     if (map[orig]) return map[orig];
-    NSString *cityMapRaw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyNearbyCityMapping];
+
+    // 优先使用拆分后的「原城市名」与「替换新名称」独立框
+    NSString *origCity = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyNearbyCityOrigName]
+                          stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *newCity = [[NSUserDefaults.standardUserDefaults stringForKey:DKKeyNearbyCityNewName]
+                         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (origCity.length && newCity.length && [orig isEqualToString:origCity]) {
+        return newCity;
+    }
+    // 兼容旧版「原城市&新名称」拼接配置
+    NSString *cityMapRaw = [NSUserDefaults.standardUserDefaults stringForKey:kDKLegacyNearbyCityMappingKey];
     NSDictionary *cityMap = DKParseTitleMap(cityMapRaw);
     if (cityMap[orig]) return cityMap[orig];
-    return orig;
+    return nil;
 }
-%end
+
+static void DKInstallPrivacyExtraRuntimeHooks(void) {
+    Class tabItemCls = NSClassFromString(@"AWEHPTopTabItemModel");
+    if (tabItemCls) {
+        SEL sel = @selector(title);
+        Method m = class_getInstanceMethod(tabItemCls, sel);
+        if (m) {
+            char *retType = method_copyReturnType(m);
+            BOOL isObj = (retType && retType[0] == '@');
+            if (retType) free(retType);
+            if (isObj) {
+                __block IMP origIMP = NULL;
+                IMP newIMP = imp_implementationWithBlock(^id(id selfObj) {
+                    id orig = origIMP ? ((id (*)(id, SEL))origIMP)(selfObj, sel) : nil;
+                    NSString *mapped = DKMapTopTabTitle(orig);
+                    return mapped.length ? mapped : orig;
+                });
+                origIMP = method_setImplementation(m, newIMP);
+            }
+        }
+    }
+}
 
 #pragma mark - D5a 全局强制深色键盘 & D5b 自定义输入框占位文字
 
@@ -142,6 +173,8 @@ static NSDictionary<NSString *, NSString *> *DKParseTitleMap(NSString *raw) {
 %end
 
 %ctor {
+    DKInstallPrivacyExtraRuntimeHooks();
+
     DKSettingsRegister(DKKeyBlockProfileVisitUpload, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeyBlockProfileVisitUpload, @"屏蔽主页访客记录", @"浏览他人个人主页时不上报访客记录");
     });
@@ -166,9 +199,13 @@ static NSDictionary<NSString *, NSString *> *DKParseTitleMap(NSString *raw) {
         return DKMakeTextInputWithPrompt(DKKeyTopChannelCustomTitles, @"自定义顶栏频道文字", @"推荐=首页,关注=动态", 200,
             @"格式：原名=新名，多个用逗号分隔（例如 推荐=首页,热点=热榜）。", @"默认", @"恢复默认");
     });
-    DKSettingsRegister(DKKeyNearbyCityMapping, ^AWESettingItemModel *{
-        return DKMakeTextInputWithPrompt(DKKeyNearbyCityMapping, @"同城地区名映射", @"北京&火星", 80,
-            @"将同城频道显示的城市名替换为自定义文字，格式：原城市&新名称。", @"默认", @"恢复默认");
+    DKSettingsRegister(DKKeyNearbyCityOrigName, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyNearbyCityOrigName, @"同城原城市名", @"例如：北京", 40,
+            @"填写顶栏当前显示的同城城市名，配合下方「同城替换新名称」一起生效。", @"默认", @"恢复默认");
+    });
+    DKSettingsRegister(DKKeyNearbyCityNewName, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeyNearbyCityNewName, @"同城替换新名称", @"例如：火星", 40,
+            @"将上方匹配到的同城城市名替换为该自定义名称。", @"默认", @"恢复默认");
     });
     DKSettingsRegister(DKKeyForceDarkKeyboard, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeyForceDarkKeyboard, @"全局强制深色键盘", @"在聊天、评论、搜索等所有输入框中强制使用深色键盘");
