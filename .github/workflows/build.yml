@@ -1,10 +1,12 @@
-name: Build DYPure Non-Jailbreak arm64 Dylib
+name: Build & Release DYPure (arm64)
 
 on:
   push:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
     paths:
       - 'src/**'
       - 'Makefile'
@@ -15,7 +17,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 jobs:
   build-arm64-dylib:
@@ -59,6 +61,7 @@ jobs:
           }
 
       - name: Verify non-jailbreak arm64 dylib
+        id: verify
         run: |
           DYLIB="packages/DYPure.dylib"
           test -f "$DYLIB"
@@ -74,8 +77,9 @@ jobs:
             echo "ERROR: Forbidden jailbreak library dependency detected!" >&2
             exit 1
           fi
-          # 确保 install_name 规范为 @rpath/DYPure.dylib，便于 Feather 直接注入
           install_name_tool -id "@rpath/DYPure.dylib" "$DYLIB"
+          sha=$(shasum -a 256 "$DYLIB" | awk '{print $1}')
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
           ls -lh "$DYLIB"
 
       - name: Upload standalone arm64 dylib artifact
@@ -84,3 +88,23 @@ jobs:
           name: DYPure-arm64-${{ steps.meta.outputs.version }}-${{ github.run_number }}
           path: packages/DYPure.dylib
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: DYPure ${{ github.ref_name }}
+          body: |
+            ## DYPure ${{ github.ref_name }}（非越狱纯 arm64 单文件版）
+
+            - **适用环境**：非越狱 iOS 设备（Feather + 个人 P12 证书自签）｜抖音 41.2.0
+            - **产物文件**：直接下载下方 `DYPure.dylib` 拖入 Feather Tweaks 注入即可（无需外部 `.bundle`）
+            - **SHA-256**：`${{ steps.verify.outputs.sha256 }}`
+
+            ### 本版主要亮点
+            - 完整融合 DYKiller 液态玻璃/极致精简底座 + DYYY 播放增强/防检测 + Yuki IM 聊天增强与激励广告跳过 + DouyinHelper 扩展功能
+            - 支持「版本过低 / 非官方渠道下载」UI 层兜底防弹窗保护（默认开启）
+            - 支持顶栏/底栏透明度（0% 透明仍可点击）、长按左右边缘上下滑动调节倍速（0.5x~3.0x 带震动反馈）
+            - 新增直播间实时开播时长、拉流地址提取、隐藏状态栏、密友隐藏、本地趣味伪装、自动抢红包等实用功能
+          files: |
+            packages/DYPure.dylib
