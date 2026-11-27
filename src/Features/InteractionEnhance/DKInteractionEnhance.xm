@@ -151,7 +151,7 @@ static char kDKTwoFingerGesKey;
 - (id)touchUpInsideBlock {
     id origBlock = %orig;
     if (!origBlock || !DKPrefBool(DKKeyCollectConfirm)) return origBlock;
-    NSString *acc = self.accessibilityLabel ?: @"";
+    NSString *acc = [(UIView *)self accessibilityLabel] ?: @"";
     if ([acc rangeOfString:@"收藏"].location == NSNotFound) return origBlock;
     void (^blockCopy)(void) = [origBlock copy];
     return [^{

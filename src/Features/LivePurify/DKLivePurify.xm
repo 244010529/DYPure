@@ -9,9 +9,10 @@
 #import "DKUtils.h"
 #import <UIKit/UIKit.h>
 
-static void DKHideLiveView(UIView *view) {
-    view.hidden = YES;
-    view.alpha = 0.0;
+static void DKHideLiveView(id view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    ((UIView *)view).hidden = YES;
+    ((UIView *)view).alpha = 0.0;
 }
 
 #pragma mark - 画质 / PCDN / 真实人数

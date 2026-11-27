@@ -9,6 +9,7 @@
 #import "DKSettings.h"
 #import "DKUtils.h"
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 static NSTimer *gDKTimerClose = nil;

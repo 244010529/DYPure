@@ -229,7 +229,7 @@ static char kDKTimeLabelKey;
 - (void)layoutSubviews {
     %orig;
     if (DKPrefBool(DKKeyChatHideNativeTimeLabel)) {
-        self.hidden = YES;
+        ((UIView *)self).hidden = YES;
     }
 }
 %end
@@ -237,10 +237,12 @@ static char kDKTimeLabelKey;
 %hook AWEIMReusableCommonCell
 - (void)layoutSubviews {
     %orig;
+    UIView *selfView = (UIView *)self;
+    UIView *container = [self respondsToSelector:@selector(contentView)] ? ((UITableViewCell *)self).contentView : selfView;
     if (DKPrefBool(DKKeyChatSwipeToQuote) && !objc_getAssociatedObject(self, &kDKLeftSwipeKey)) {
         UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(dk_handleLeftSwipeQuote:)];
         swipe.direction = UISwipeGestureRecognizerDirectionLeft;
-        [self addGestureRecognizer:swipe];
+        [selfView addGestureRecognizer:swipe];
         objc_setAssociatedObject(self, &kDKLeftSwipeKey, swipe, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (DKPrefBool(DKKeyChatShowMsgTimeLabel)) {
@@ -249,7 +251,7 @@ static char kDKTimeLabelKey;
             lbl = [[UILabel alloc] init];
             lbl.font = [UIFont systemFontOfSize:10.0];
             lbl.textColor = [UIColor colorWithWhite:0.55 alpha:0.9];
-            [self.contentView addSubview:lbl];
+            [container addSubview:lbl];
             objc_setAssociatedObject(self, &kDKTimeLabelKey, lbl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         @try {
@@ -265,8 +267,8 @@ static char kDKTimeLabelKey;
                 BOOL recalled = [objc_getAssociatedObject(msg, @selector(setRecalled:)) boolValue];
                 lbl.text = recalled ? [NSString stringWithFormat:@"%@ ← 已撤回", [fmt stringFromDate:date]] : [fmt stringFromDate:date];
                 [lbl sizeToFit];
-                lbl.frame = CGRectMake(self.contentView.bounds.size.width - lbl.bounds.size.width - 12.0,
-                                       self.contentView.bounds.size.height - lbl.bounds.size.height - 2.0,
+                lbl.frame = CGRectMake(container.bounds.size.width - lbl.bounds.size.width - 12.0,
+                                       container.bounds.size.height - lbl.bounds.size.height - 2.0,
                                        lbl.bounds.size.width, lbl.bounds.size.height);
                 lbl.hidden = NO;
             } else {
@@ -288,7 +290,7 @@ static char kDKTimeLabelKey;
         id vm = [self respondsToSelector:@selector(viewModel)] ? [self performSelector:@selector(viewModel)] : nil;
         id msg = [vm respondsToSelector:@selector(message)] ? [vm performSelector:@selector(message)] : nil;
         if (!msg) return;
-        for (UIResponder *r = self.nextResponder; r; r = r.nextResponder) {
+        for (UIResponder *r = ((UIView *)self).nextResponder; r; r = r.nextResponder) {
             if ([r respondsToSelector:@selector(quoteReplyMessage:)]) {
                 ((void (*)(id, SEL, id))objc_msgSend)(r, @selector(quoteReplyMessage:), msg);
                 break;
@@ -358,17 +360,18 @@ static char kDKTabLongPressKey;
 %hook AWENormalModeTabBarGeneralButton
 - (void)didMoveToWindow {
     %orig;
-    if (!self.window || objc_getAssociatedObject(self, &kDKTabLongPressKey)) return;
+    UIView *selfView = (UIView *)self;
+    if (!selfView.window || objc_getAssociatedObject(self, &kDKTabLongPressKey)) return;
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(dk_handleTabLongPress:)];
     lp.minimumPressDuration = 0.55;
-    [self addGestureRecognizer:lp];
+    [selfView addGestureRecognizer:lp];
     objc_setAssociatedObject(self, &kDKTabLongPressKey, lp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 %new
 - (void)dk_handleTabLongPress:(UILongPressGestureRecognizer *)ges {
     if (ges.state != UIGestureRecognizerStateBegan) return;
-    NSString *acc = self.accessibilityLabel ?: @"";
+    NSString *acc = [(UIView *)self accessibilityLabel] ?: @"";
     if ([acc containsString:@"消息"] && DKPrefBool(DKKeyTabBarLongPressMarkRead)) {
         UIImpactFeedbackGenerator *fb = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
         [fb impactOccurred];
