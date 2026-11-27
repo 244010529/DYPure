@@ -31,6 +31,13 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     return t.length ? t : nil;
 }
 
+static NSString *DKTrimmedPrefString(NSString *key) {
+    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:key];
+    if (!raw.length) return nil;
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return t.length ? t : nil;
+}
+
 #pragma mark - D6 主页数据伪装 & D7 MCN/实名标签
 
 %hook AWEUserModel
@@ -38,7 +45,7 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     if (DKPrefBool(DKKeySpoofProfileEnabled)) {
         @try {
             if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofProfileConfig), 0);
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileNickname);
                 if (v.length) return v;
             }
         } @catch (__unused NSException *e) {}
@@ -50,7 +57,7 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     if (DKPrefBool(DKKeySpoofProfileEnabled)) {
         @try {
             if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofProfileConfig), 1);
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileUniqueID);
                 if (v.length) return v;
             }
         } @catch (__unused NSException *e) {}
@@ -62,7 +69,19 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     if (DKPrefBool(DKKeySpoofProfileEnabled)) {
         @try {
             if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofProfileConfig), 2);
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileLikes);
+                if (v.length) return @([v longLongValue]);
+            }
+        } @catch (__unused NSException *e) {}
+    }
+    return %orig;
+}
+
+- (NSNumber *)friendsCount {
+    if (DKPrefBool(DKKeySpoofProfileEnabled)) {
+        @try {
+            if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFriends);
                 if (v.length) return @([v longLongValue]);
             }
         } @catch (__unused NSException *e) {}
@@ -74,7 +93,7 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     if (DKPrefBool(DKKeySpoofProfileEnabled)) {
         @try {
             if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofProfileConfig), 4);
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowing);
                 if (v.length) return @([v longLongValue]);
             }
         } @catch (__unused NSException *e) {}
@@ -86,7 +105,7 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
     if (DKPrefBool(DKKeySpoofProfileEnabled)) {
         @try {
             if ([[self valueForKey:@"isCurrentLoginUser"] boolValue]) {
-                NSString *v = DKPartAt(DKPipeParts(DKKeySpoofProfileConfig), 5);
+                NSString *v = DKTrimmedPrefString(DKKeySpoofProfileFollowers);
                 if (v.length) return @([v longLongValue]);
             }
         } @catch (__unused NSException *e) {}
@@ -183,11 +202,31 @@ static NSString *DKPartAt(NSArray<NSString *> *parts, NSUInteger idx) {
 
 %ctor {
     DKSettingsRegister(DKKeySpoofProfileEnabled, ^AWESettingItemModel *{
-        return DKMakeSwitch(DKKeySpoofProfileEnabled, @"个人主页数据伪装", @"仅本地可见，自定义自己主页的昵称、抖音号、获赞、关注与粉丝数");
+        return DKMakeSwitch(DKKeySpoofProfileEnabled, @"个人主页数据伪装", @"仅本地可见，分别自定义自己主页的昵称、抖音号、获赞、互关、关注与粉丝数");
     });
-    DKSettingsRegister(DKKeySpoofProfileConfig, ^AWESettingItemModel *{
-        return DKMakeTextInputWithPrompt(DKKeySpoofProfileConfig, @"主页伪装参数", @"昵称|抖音号|获赞|互关|关注|粉丝", 120,
-            @"用 | 分隔 6 项（留空某项保持原样），例：测试号|dypure888|999999||100|88888", @"未设置", @"清空");
+    DKSettingsRegister(DKKeySpoofProfileNickname, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeySpoofProfileNickname, @"伪装昵称", @"留空保持原样", 40,
+            @"输入要显示的个人主页昵称，留空则显示真实昵称。", @"默认", @"恢复默认");
+    });
+    DKSettingsRegister(DKKeySpoofProfileUniqueID, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeySpoofProfileUniqueID, @"伪装抖音号", @"留空保持原样", 40,
+            @"输入要显示的抖音号，留空则显示真实抖音号。", @"默认", @"恢复默认");
+    });
+    DKSettingsRegister(DKKeySpoofProfileLikes, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeySpoofProfileLikes, @"伪装获赞数", @"例如 999999", 16,
+            @"输入整数，留空则显示真实获赞数。", @"默认", @"恢复默认");
+    });
+    DKSettingsRegister(DKKeySpoofProfileFriends, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeySpoofProfileFriends, @"伪装互关数", @"例如 666", 16,
+            @"输入整数，留空则显示真实互关数。", @"默认", @"恢复默认");
+    });
+    DKSettingsRegister(DKKeySpoofProfileFollowing, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeySpoofProfileFollowing, @"伪装关注数", @"例如 100", 16,
+            @"输入整数，留空则显示真实关注数。", @"默认", @"恢复默认");
+    });
+    DKSettingsRegister(DKKeySpoofProfileFollowers, ^AWESettingItemModel *{
+        return DKMakeTextInputWithPrompt(DKKeySpoofProfileFollowers, @"伪装粉丝数", @"例如 88888", 16,
+            @"输入整数，留空则显示真实粉丝数。", @"默认", @"恢复默认");
     });
     DKSettingsRegister(DKKeySpoofMCNEnabled, ^AWESettingItemModel *{
         return DKMakeSwitch(DKKeySpoofMCNEnabled, @"显示 MCN 传媒标签", @"在自己个人主页本地显示 MCN 传媒认证标签");

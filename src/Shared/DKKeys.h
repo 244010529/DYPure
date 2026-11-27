@@ -608,7 +608,12 @@ static NSString *const DKKeyLongPressCopyShareLink    = @"DYKillerLongPressCopyS
 #pragma mark - 功能组：本地趣味伪装（D6 / D7 / D8 / D9 / D11）
 
 static NSString *const DKKeySpoofProfileEnabled       = @"DYKillerSpoofProfileEnabled";
-static NSString *const DKKeySpoofProfileConfig        = @"DYKillerSpoofProfileConfig";
+static NSString *const DKKeySpoofProfileNickname      = @"DYKillerSpoofProfileNickname";
+static NSString *const DKKeySpoofProfileUniqueID      = @"DYKillerSpoofProfileUniqueID";
+static NSString *const DKKeySpoofProfileLikes         = @"DYKillerSpoofProfileLikes";
+static NSString *const DKKeySpoofProfileFriends       = @"DYKillerSpoofProfileFriends";
+static NSString *const DKKeySpoofProfileFollowing     = @"DYKillerSpoofProfileFollowing";
+static NSString *const DKKeySpoofProfileFollowers     = @"DYKillerSpoofProfileFollowers";
 static NSString *const DKKeySpoofMCNEnabled           = @"DYKillerSpoofMCNEnabled";
 static NSString *const DKKeySpoofMCNName              = @"DYKillerSpoofMCNName";
 static NSString *const DKKeySpoofRealNameTag          = @"DYKillerSpoofRealNameTag";

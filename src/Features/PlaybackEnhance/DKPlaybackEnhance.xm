@@ -27,9 +27,63 @@
 
 static BOOL gDKSpeedGestureActive = NO;
 static CGFloat gDKSpeedGestureCurrent = 2.0;
-static CGFloat gDKSpeedGestureInitialY = 0.0;
+static CGFloat gDKSpeedGestureInitialX = 0.0;
+static BOOL gDKSpeedAdjustedInGesture = NO;
+static NSTimeInterval gDKSpeedAdjustedTimestamp = 0.0;
+static NSTimer *gDKSpeedLabelSyncTimer = nil;
 
 static float DKParseFloatSetting(NSString *key, float fallback);
+static UIWindow *DKPrimaryKeyWindow(void);
+
+static NSString *DKFormatSpeedNumber(CGFloat speed) {
+    NSString *s = [NSString stringWithFormat:@"%.2f", speed];
+    while ([s containsString:@"."] && ([s hasSuffix:@"0"] || [s hasSuffix:@"."])) {
+        s = [s substringToIndex:s.length - 1];
+    }
+    return s;
+}
+
+static void DKSyncFastSpeedTipLabels(CGFloat speed) {
+    if (speed <= 0.0) return;
+    UIWindow *win = DKPrimaryKeyWindow();
+    if (!win) return;
+    NSString *numStr = DKFormatSpeedNumber(speed);
+    static NSRegularExpression *speedRegex = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        speedRegex = [NSRegularExpression regularExpressionWithPattern:@"\\d+(?:\\.\\d+)?(?=\\s*[xX×倍])" options:0 error:nil];
+    });
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:win];
+    while (queue.count) {
+        UIView *v = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if (v.hidden || v.alpha <= 0.01) continue;
+        if ([v isKindOfClass:UILabel.class]) {
+            UILabel *lbl = (UILabel *)v;
+            NSString *txt = lbl.text;
+            if (txt.length && ([txt containsString:@"松手锁定"] || [txt containsString:@"倍速"] || [txt containsString:@"锁定"])) {
+                NSString *replaced = [speedRegex stringByReplacingMatchesInString:txt options:0 range:NSMakeRange(0, txt.length) withTemplate:numStr];
+                if (![replaced isEqualToString:txt]) {
+                    lbl.text = replaced;
+                    [lbl sizeToFit];
+                }
+            }
+        }
+        [queue addObjectsFromArray:v.subviews];
+    }
+}
+
+static double DKEffectiveLongPressFastSpeed(double origValue) {
+    // 手势进行中，或刚松手进入下滑锁定窗口（2秒内）时，返回用户左右滑动调出的实时倍速，确保锁定为同一倍速
+    if (DKPrefBool(DKKeyLongPressSpeedGesture) && gDKSpeedAdjustedInGesture && gDKSpeedGestureCurrent >= 0.5) {
+        if (gDKSpeedGestureActive || (NSDate.date.timeIntervalSince1970 - gDKSpeedAdjustedTimestamp) < 2.0) {
+            return (double)gDKSpeedGestureCurrent;
+        }
+    }
+    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyLongPressSpeedValue];
+    if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
+    return origValue;
+}
 
 static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
     if (!DKPrefBool(DKKeyLongPressSpeedGesture)) return;
@@ -37,30 +91,50 @@ static void DKHandleLongPressSpeedGesture(id controller, id gesture) {
     UIGestureRecognizer *g = (UIGestureRecognizer *)gesture;
     CGPoint loc = [g locationInView:g.view];
     if (g.state == UIGestureRecognizerStateBegan) {
-        gDKSpeedGestureInitialY = loc.y;
+        gDKSpeedGestureInitialX = loc.x;
         gDKSpeedGestureActive = YES;
+        gDKSpeedAdjustedInGesture = NO;
         gDKSpeedGestureCurrent = (CGFloat)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
+        [gDKSpeedLabelSyncTimer invalidate];
+        gDKSpeedLabelSyncTimer = [NSTimer scheduledTimerWithTimeInterval:0.08 repeats:YES block:^(__unused NSTimer *t) {
+            if (!gDKSpeedGestureActive) { [t invalidate]; return; }
+            if (gDKSpeedAdjustedInGesture) DKSyncFastSpeedTipLabels(gDKSpeedGestureCurrent);
+        }];
     } else if (g.state == UIGestureRecognizerStateChanged && gDKSpeedGestureActive) {
-        CGFloat deltaY = loc.y - gDKSpeedGestureInitialY;
-        if (fabs(deltaY) > 10.0) {
-            CGFloat nextSpeed = gDKSpeedGestureCurrent + ((deltaY > 0) ? 0.25 : -0.25);
+        CGFloat deltaX = loc.x - gDKSpeedGestureInitialX;
+        if (fabs(deltaX) >= 16.0) {
+            CGFloat nextSpeed = gDKSpeedGestureCurrent + ((deltaX > 0) ? 0.25 : -0.25);
             nextSpeed = MAX(0.5, MIN(3.0, nextSpeed));
             if (fabs(nextSpeed - gDKSpeedGestureCurrent) > 0.01) {
                 gDKSpeedGestureCurrent = nextSpeed;
-                gDKSpeedGestureInitialY = loc.y;
+                gDKSpeedGestureInitialX = loc.x;
+                gDKSpeedAdjustedInGesture = YES;
+                gDKSpeedAdjustedTimestamp = NSDate.date.timeIntervalSince1970;
                 if ([controller respondsToSelector:@selector(changeSpeed:)]) {
                     @try {
                         ((void (*)(id, SEL, double))objc_msgSend)(controller, @selector(changeSpeed:), (double)nextSpeed);
                     } @catch (__unused NSException *e) {}
                 }
+                DKSyncFastSpeedTipLabels(nextSpeed);
                 UIImpactFeedbackGenerator *fb = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
                 [fb impactOccurred];
             }
         }
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
         gDKSpeedGestureActive = NO;
-        gDKSpeedGestureCurrent = 0.0;
-        gDKSpeedGestureInitialY = 0.0;
+        [gDKSpeedLabelSyncTimer invalidate];
+        gDKSpeedLabelSyncTimer = nil;
+        if (gDKSpeedAdjustedInGesture) {
+            CGFloat finalSpeed = gDKSpeedGestureCurrent;
+            gDKSpeedAdjustedTimestamp = NSDate.date.timeIntervalSince1970;
+            // 若用户下滑松手触发了原生倍速锁定，在短延时内同步锁定的文案与倍速显示
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                DKSyncFastSpeedTipLabels(finalSpeed);
+            });
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                DKSyncFastSpeedTipLabels(finalSpeed);
+            });
+        }
     }
 }
 
@@ -319,9 +393,7 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
 
 %hook AWEPlayInteractionSpeedController
 - (double)longPressFastSpeedValue {
-    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyLongPressSpeedValue];
-    if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
-    return %orig;
+    return DKEffectiveLongPressFastSpeed(%orig);
 }
 - (void)handleLongPressFastSpeed:(UILongPressGestureRecognizer *)gesture {
     %orig;
@@ -331,9 +403,7 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
 
 %hook AWEDSpeedCoreContainer
 - (double)longPressFastSpeedValue {
-    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyLongPressSpeedValue];
-    if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
-    return %orig;
+    return DKEffectiveLongPressFastSpeed(%orig);
 }
 - (void)handleFastSpeed:(id)gesture {
     %orig;
@@ -343,17 +413,13 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
 
 %hook AWEDSpeedFeedContainer
 - (double)longPressFastSpeedValue {
-    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyLongPressSpeedValue];
-    if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
-    return %orig;
+    return DKEffectiveLongPressFastSpeed(%orig);
 }
 %end
 
 %hook AFDPureModePageLongPressFastSpeedController
 - (double)longPressFastSpeedValue {
-    NSString *raw = [NSUserDefaults.standardUserDefaults stringForKey:DKKeyLongPressSpeedValue];
-    if (raw.length) return (double)DKParseFloatSetting(DKKeyLongPressSpeedValue, 2.0f);
-    return %orig;
+    return DKEffectiveLongPressFastSpeed(%orig);
 }
 %end
 
@@ -423,7 +489,8 @@ static void DKApplyClearScreenToWindow(UIWindow *window, BOOL clear) {
             @"长按视频左右两侧时的倍速，范围 0.25 ~ 4.0，留空使用抖音默认。", @"默认", @"恢复默认");
     });
     DKSettingsRegister(DKKeyLongPressSpeedGesture, ^AWESettingItemModel *{
-        return DKMakeSwitch(DKKeyLongPressSpeedGesture, @"上下滑动调节倍速", @"长按倍速时支持上下滑动微调倍速");
+        return DKMakeSwitch(DKKeyLongPressSpeedGesture, @"左右滑动调节倍速",
+            @"长按倍速不松手时，左右每滑动 16pt 调节 0.25x（左滑减速、右滑加速，0.5x~3.0x），实时更新「下滑松手锁定 X 倍」文案且下滑松手锁定为当前倍速");
     });
     DKSettingsRegister(DKKeyFloatSpeedButton, ^AWESettingItemModel *{
         return DKSettingsOnChange(DKMakeSwitch(DKKeyFloatSpeedButton, @"悬浮快捷倍速按钮", @"在屏幕显示可拖动的悬浮倍速切换按钮"), ^{
